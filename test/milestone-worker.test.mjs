@@ -102,6 +102,29 @@ test('a refresh in flight coalesces further requests into one later refresh', as
   assert.equal(reads(), 3)
 })
 
+test('a workspace switch ignores details that arrive for the previous focus', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const h = harness(t)
+  await h.worker.start()
+  const postCount = h.posts.length
+  let release
+  h.state.readGate = new Promise((resolve) => { release = resolve })
+  h.state.workspaces = [
+    workspace('app', { steps: { source: 'none', goal: null, done: 0, total: 0, items: [] } }),
+    workspace('other')
+  ]
+  h.state.hostRows.push({ id: 'identity:other', name: 'other', path: '/work/other', hostId: 'local' })
+  const stale = h.worker.refresh()
+  await new Promise((resolve) => setImmediate(resolve))
+  h.worker.workspaceChanged({ context: { workspaceId: 'identity:other' } })
+  release()
+  await stale
+  assert.equal(h.posts.length, postCount)
+  t.mock.timers.tick(150)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(documentOf(h).querySelector('h1').textContent, 'other')
+})
+
 test('asks precede steps newest first, preserve questions and recommended labels, and escape core text', async (t) => {
   const { ask } = await import('./core-fixture.mjs')
   const h = harness(t, { workspaces: [workspace('app', { asks: [
