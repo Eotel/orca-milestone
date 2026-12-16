@@ -63,6 +63,8 @@ test('each question needs one choice; ticks survive patches and submit sends lab
   p.option(0, 1).click()
   assert.equal(p.option(0, 0).getAttribute('aria-pressed'), 'false')
   const note = p.root.querySelector('textarea')
+  assert.equal(note.labels[0].textContent, '自由記述・補足')
+  assert.match(p.root.ownerDocument.getElementById(note.getAttribute('aria-describedby')).textContent, /すべての質問で選択/)
   note.value = '直してから'
   note.dispatchEvent(new p.root.ownerDocument.defaultView.Event('input', { bubbles: true }))
   assert.equal(p.submit().disabled, true)
@@ -138,8 +140,10 @@ test('a newly arrived ask revision and next offer ignore presses for 1.5 seconds
   const option = () => root.querySelector('[data-option]')
   option().click()
   assert.equal(option().getAttribute('aria-pressed'), 'false')
+  assert.equal(option().getAttribute('aria-disabled'), 'true')
   time = 1500
   timers.splice(0).forEach((run) => run())
+  assert.equal(option().getAttribute('aria-disabled'), 'false')
   option().click()
   assert.equal(option().getAttribute('aria-pressed'), 'true')
   h.state.workspaces[0].asks[0].revision = 4

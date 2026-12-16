@@ -36,7 +36,7 @@ function renderQuestion(question, position, key, canAnswer) {
     const recommended = option.label === question.recommended ? '<span class="recommended">推奨</span>' : ''
     const label = `<span class="label">${escape(option.label)}${recommended}</span>`
     const description = option.description ? `<span class="description">${escape(option.description)}</span>` : ''
-    return `<button type="button" class="action option" data-form="${escape(key)}" data-question="${position}" data-option="${index}" data-label="${escape(option.label)}" aria-pressed="false">${label}${description}</button>`
+    return `<button type="button" class="action option" data-form="${escape(key)}" data-question="${position}" data-option="${index}" data-label="${escape(option.label)}" aria-pressed="false" aria-disabled="true">${label}${description}</button>`
   }).join('')
   const options = `<div class="options" role="group" aria-label="${escape(question.question)}">${buttons}</div>`
   return `<div class="question">${prompt}${details}${options}</div>`
@@ -51,9 +51,11 @@ function renderAsk(ask, now, mine) {
   const body = hasChoices ? ask.questions.map((question, position) => renderQuestion(question, position, key, canAnswer)).join('')
     : `<p class="ask-text">${escape(ask.text)}</p>`
   if (!canAnswer) return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}${body}</section>`
-  const label = hasChoices ? '自由記述・補足' : '回答'
-  const input = `<textarea data-text="${escape(key)}" aria-label="${label}"${hasChoices ? ` placeholder="${label}"` : ''} rows="${hasChoices ? 2 : 3}"></textarea>`
-  return `<section class="next ${card}" data-key="${escape(`ask\n${key}`)}" data-ask="${escape(ask.id)}" data-revision="${escape(ask.revision)}">${head}${body}${input}<button type="button" class="submit" data-submit="${escape(key)}" data-count="${ask.questions.length}" disabled>回答を送信</button></section>`
+  const inputId = `answer-${escape(encodeURIComponent(key))}`
+  const label = `<label class="answer-label" for="${inputId}">${hasChoices ? '自由記述・補足' : '回答'}</label>`
+  const instructions = hasChoices ? `<p class="answer-hint" id="${inputId}-hint">自由記述だけでも送信できます。${ask.questions.length > 1 ? '選択肢で回答する場合はすべての質問で選択してください。' : ''}</p>` : ''
+  const input = `<textarea id="${inputId}" data-text="${escape(key)}"${hasChoices ? ` aria-describedby="${inputId}-hint"` : ''} rows="${hasChoices ? 2 : 3}"></textarea>`
+  return `<section class="next ${card}" data-key="${escape(`ask\n${key}`)}" data-ask="${escape(ask.id)}" data-revision="${escape(ask.revision)}">${head}${body}${label}${instructions}${input}<button type="button" class="submit" data-submit="${escape(key)}" data-count="${ask.questions.length}" disabled>回答を送信</button></section>`
 }
 
 function nextButton(row, index, content) {

@@ -33,6 +33,7 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
   const outcomes = new Map()
   const pending = new Set()
   const settling = (offer) => now() - (arrived.get(offer) ?? -Infinity) < settleMs
+  const locked = (offer) => settling(offer) || pending.has(offer) || !repeatable(outcomes.get(offer))
   for (const element of root.querySelectorAll('[data-next], [data-form], [data-submit]')) arrived.set(offerOf(element), -Infinity)
 
   function settle() {
@@ -63,6 +64,7 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
         const chosen = picks.get(key)?.[Number(option.dataset.question)] === Number(option.dataset.option)
         option.classList.toggle('chosen', chosen)
         option.setAttribute('aria-pressed', String(chosen))
+        option.setAttribute('aria-disabled', String(locked(key)))
       }
       const textarea = next.querySelector('textarea')
       if (textarea) textarea.value = drafts.get(key) ?? ''
@@ -71,7 +73,7 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
         const count = Number(submit.dataset.count)
         const picked = (picks.get(key) ?? []).filter((pick) => pick !== undefined).length
         const complete = picked === 0 ? Boolean(drafts.get(key)?.trim()) : picked === count
-        submit.disabled = !complete || settling(key) || pending.has(key) || !repeatable(outcome)
+        submit.disabled = !complete || locked(key)
       }
       const sending = pending.has(key) || outcome?.sent === true
       for (const button of next.querySelectorAll('[data-next], [data-submit]')) {
@@ -116,7 +118,7 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
     const pressed = event.target.closest('[data-next], [data-form], [data-submit]')
     if (!pressed) return
     const key = offerOf(pressed)
-    if (settling(key) || pending.has(key) || !repeatable(outcomes.get(key))) return
+    if (locked(key)) return
     if (pressed.hasAttribute('data-option')) {
       const chosen = picks.get(key) ?? []
       const question = Number(pressed.dataset.question)
