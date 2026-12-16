@@ -27,13 +27,10 @@ jobs:
       # Validate the manifest with the parser of the first Orca release that accepts it. engines.orca
       # is >=1.4.248 because 1.4.247 requires that value for workspace:write and gates plugins
       # against its newest schema version, so it loads the plugin.
-      - uses: actions/checkout@v5
-        with:
-          repository: stablyai/orca
-          ref: v1.4.247
-          path: .orca
-          sparse-checkout: src/shared
-          persist-credentials: false
+      - name: Fetch Orca's public parser
+        run: |
+          git clone --depth 1 --branch v1.4.247 --filter=blob:none --sparse https://github.com/stablyai/orca.git .orca
+          git -C .orca sparse-checkout set src/shared
 
       - name: Validate orca-plugin.json with Orca's parser
         run: |
