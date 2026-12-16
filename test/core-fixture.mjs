@@ -46,11 +46,15 @@ export function harness(t, options = {}) {
       if (state.postError) throw state.postError
       return Response.json(state.postResult, { status: state.postStatus })
     }
-    if (url.endsWith('/workspaces') && state.failWorkspaces) throw new Error('workspaces failed')
+    const request = new URL(url)
+    const isWorkspaces = request.pathname.endsWith('/workspaces')
+    const focus = request.searchParams.get('focus')
+    if (isWorkspaces && state.failWorkspaces) throw new Error('workspaces failed')
     if (url.endsWith('/turn') && state.turnGate) await state.turnGate
     if (state.readGate) await state.readGate
-    return Response.json(url.endsWith('/workspaces')
-      ? { version: 1, generation: 4, workspaces: state.workspaces }
+    return Response.json(isWorkspaces
+      ? { version: 1, generation: 4, workspaces: state.workspaces.map((row) =>
+        focus === null || row.path === focus ? row : { ...row, asks: [], steps: { ...row.steps, items: [] } }) }
       : { version: 1, generation: 4, label: 'Owner の番', items: state.items })
   }
   const orca = {

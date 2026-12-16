@@ -67,7 +67,7 @@ export function createCoreClient({ url = 'http://127.0.0.1:7317', fetch = global
 
   return {
     url,
-    workspaces: () => request('/api/v1/workspaces'),
+    workspaces: (focus) => request('/api/v1/workspaces' + (focus === undefined ? '' : `?focus=${encodeURIComponent(focus)}`)),
     turn: () => request('/api/v1/turn'),
     sendNext: (body) => request('/api/v1/workspaces/next', body, true),
     answerAsk: ({ id, ...body }) => request(`/api/v1/asks/${encodeURIComponent(id)}/answer`, body),

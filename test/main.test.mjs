@@ -16,7 +16,7 @@ test('registers manifest commands and events, and starts the core reads for the 
   t.mock.method(globalThis, 'fetch', async (url) => {
     requested.push(url)
     if (url.endsWith('/events')) return new Response(new ReadableStream({}))
-    return Response.json(url.endsWith('/workspaces') ? { workspaces: [], version: 1 } : { items: [], version: 1 })
+    return Response.json(new URL(url).pathname.endsWith('/workspaces') ? { workspaces: [], version: 1 } : { items: [], version: 1 })
   })
   const calls = []
   await activate({

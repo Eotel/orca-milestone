@@ -9,7 +9,7 @@ test('start reads both core resources and renders the focused path, posting only
   const h = harness(t)
   await h.worker.start()
   assert.deepEqual(h.requests.filter(([url]) => !url.endsWith('/events')).map(([url]) => url), [
-    'http://board.test/api/v1/workspaces', 'http://board.test/api/v1/turn'
+    'http://board.test/api/v1/turn', 'http://board.test/api/v1/workspaces?focus=%2Fwork%2Fapp'
   ])
   const doc = documentOf(h)
   assert.equal(doc.querySelector('h1').textContent, 'app')
@@ -71,6 +71,7 @@ test('changed SSE, all agent events, focused workspace events and the 30 second 
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(documentOf(h).querySelector('h1').textContent, 'other')
   assert.equal(documentOf(h).querySelector('.agent').textContent, 'Codex 入力待ち')
+  assert.equal(h.requests.at(-1)[0], 'http://board.test/api/v1/workspaces?focus=%2Fwork%2Fother')
   h.worker.agentChanged({ paneKey: 'p', state: 'working' })
   t.mock.timers.tick(150)
   await new Promise((resolve) => setImmediate(resolve))
@@ -99,6 +100,29 @@ test('a refresh in flight coalesces further requests into one later refresh', as
   release()
   await Promise.all([first, second, third])
   assert.equal(reads(), 3)
+})
+
+test('a workspace switch ignores details that arrive for the previous focus', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const h = harness(t)
+  await h.worker.start()
+  const postCount = h.posts.length
+  let release
+  h.state.readGate = new Promise((resolve) => { release = resolve })
+  h.state.workspaces = [
+    workspace('app', { steps: { source: 'none', goal: null, done: 0, total: 0, items: [] } }),
+    workspace('other')
+  ]
+  h.state.hostRows.push({ id: 'identity:other', name: 'other', path: '/work/other', hostId: 'local' })
+  const stale = h.worker.refresh()
+  await new Promise((resolve) => setImmediate(resolve))
+  h.worker.workspaceChanged({ context: { workspaceId: 'identity:other' } })
+  release()
+  await stale
+  assert.equal(h.posts.length, postCount)
+  t.mock.timers.tick(150)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(documentOf(h).querySelector('h1').textContent, 'other')
 })
 
 test('asks precede steps newest first, preserve questions and recommended labels, and escape core text', async (t) => {
@@ -250,7 +274,7 @@ test('one failed GET waits for the other GET before allowing a further refresh',
   await new Promise((resolve) => setImmediate(resolve))
   const two = h.worker.refresh()
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(h.requests.filter(([url]) => url.endsWith('/workspaces')).length, 2)
+  assert.equal(h.requests.filter(([url]) => new URL(url).pathname.endsWith('/workspaces')).length, 2)
   release()
   await Promise.all([one, two])
   assert.equal(h.status().text, 'ボード未接続')
