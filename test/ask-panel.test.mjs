@@ -16,18 +16,60 @@ async function panel(t, asks = [ask()]) {
   return { h, root, presses, option, submit }
 }
 
+const choiceQuestion = {
+  context: '検索画面は現在、前回の絞り込み条件を復元します。',
+  question: '検索画面の初期表示をどうしますか？', header: '初期表示',
+  recommended: '前回の条件', multiSelect: false,
+  options: [
+    { label: '前回の条件', description: '前回の絞り込み条件を復元します。' },
+    { label: '全件', description: '絞り込みを解除して表示します。' },
+    { label: '未処理のみ', description: '未処理の項目を表示します。' }
+  ]
+}
+
+test('an ask with choices can send a free text reply without a pick', async (t) => {
+  const p = await panel(t, [ask({ questions: [choiceQuestion] })])
+  const input = p.root.querySelector('textarea')
+  assert.equal(p.submit().disabled, true)
+  input.value = '  '
+  input.dispatchEvent(new p.root.ownerDocument.defaultView.Event('input', { bubbles: true }))
+  assert.equal(p.submit().disabled, true)
+  input.value = '変更点を確認したいです。'
+  input.dispatchEvent(new p.root.ownerDocument.defaultView.Event('input', { bubbles: true }))
+  assert.equal(p.submit().disabled, false)
+  p.option(0, 0).click()
+  p.option(0, 0).click()
+  assert.equal(p.option(0, 0).getAttribute('aria-pressed'), 'false')
+  p.submit().click()
+  await flush()
+  const [, init] = p.h.requests.find(([, init]) => init.method === 'POST')
+  assert.deepEqual(JSON.parse(init.body), { revision: 3, answers: [], text: '変更点を確認したいです。' })
+})
+
+test('the ask shows context and optional impact before the choices', async (t) => {
+  const impact = '保存済みの条件は残ります。'
+  const p = await panel(t, [ask({ questions: [{ ...choiceQuestion, impact }] })])
+  const text = p.root.querySelector('.question').textContent
+  const contextAt = text.indexOf(choiceQuestion.context)
+  const impactAt = text.indexOf(impact)
+  assert.ok(contextAt > text.indexOf(choiceQuestion.question))
+  assert.ok(impactAt > contextAt && impactAt < text.indexOf(choiceQuestion.options[0].label))
+})
+
 test('each question needs one choice; ticks survive patches and submit sends labels and revision once', async (t) => {
   const question = ask().questions[0]
   const p = await panel(t, [ask({ questions: [question, { ...question, question: '表示は？' }] })])
   p.option(0, 0).click()
   p.option(0, 1).click()
   assert.equal(p.option(0, 0).getAttribute('aria-pressed'), 'false')
+  const note = p.root.querySelector('textarea')
+  assert.equal(note.labels[0].textContent, '自由記述・補足')
+  assert.match(p.root.ownerDocument.getElementById(note.getAttribute('aria-describedby')).textContent, /すべての質問で選択/)
+  note.value = '直してから'
+  note.dispatchEvent(new p.root.ownerDocument.defaultView.Event('input', { bubbles: true }))
   assert.equal(p.submit().disabled, true)
   p.option(1, 0).click()
   assert.equal(p.submit().disabled, false)
-  const note = p.root.querySelector('textarea[aria-label="補足（任意）"]')
-  note.value = '直してから'
-  note.dispatchEvent(new p.root.ownerDocument.defaultView.Event('input', { bubbles: true }))
   patchChildren(p.root, p.h.html())
   p.presses.restore()
   assert.equal(p.option(0, 1).getAttribute('aria-pressed'), 'true')
@@ -98,8 +140,10 @@ test('a newly arrived ask revision and next offer ignore presses for 1.5 seconds
   const option = () => root.querySelector('[data-option]')
   option().click()
   assert.equal(option().getAttribute('aria-pressed'), 'false')
+  assert.equal(option().getAttribute('aria-disabled'), 'true')
   time = 1500
   timers.splice(0).forEach((run) => run())
+  assert.equal(option().getAttribute('aria-disabled'), 'false')
   option().click()
   assert.equal(option().getAttribute('aria-pressed'), 'true')
   h.state.workspaces[0].asks[0].revision = 4

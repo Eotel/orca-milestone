@@ -50,13 +50,17 @@ button:focus-visible, [data-open]:focus-visible, textarea:focus-visible { outlin
 .action:hover { background: color-mix(in oklch, var(--orca-foreground) 8%, var(--orca-card)); }
 .label { font-weight: 600; }
 .options { display: flex; flex-wrap: wrap; gap: 5px; }
-.option { display: inline-flex; width: auto; max-width: 100%; min-height: 28px; padding: 3px 8px; font-size: 12px; overflow-wrap: anywhere; }
+.option { display: inline-flex; width: auto; max-width: 100%; min-height: 28px; padding: 3px 8px; font-size: 12px; overflow-wrap: anywhere; transition: none; }
+.option[aria-disabled="true"] { cursor: default; }
 .option .label { display: flex; align-items: baseline; gap: 6px; }
 .description { font-size: 11px; color: var(--orca-muted-foreground); }
 .recommended { flex: none; padding: 0 4px; border-radius: 3px; font-size: 11px; color: var(--orca-foreground); background: var(--ms-track); }
 .question { margin: 6px 0 8px; }
 .ask, .ask-text { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
 .ask-text { white-space: pre-wrap; }
+.question-detail { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer-label { display: block; margin-top: 8px; font-weight: 600; }
+.answer-hint { margin: 0; font-size: 12px; color: var(--orca-muted-foreground); }
 textarea { display: block; width: 100%; margin: 6px 0 8px; padding: 6px 8px; resize: vertical;
   border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px);
   color: var(--orca-foreground); background: var(--orca-background); caret-color: var(--orca-foreground); }
