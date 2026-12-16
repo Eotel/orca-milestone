@@ -57,9 +57,11 @@ button:focus-visible, [data-open]:focus-visible, textarea:focus-visible { outlin
 .question { margin: 6px 0 8px; }
 .ask, .ask-text { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
 .ask-text { white-space: pre-wrap; }
+.question-detail { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 textarea { display: block; width: 100%; margin: 6px 0 8px; padding: 6px 8px; resize: vertical;
   border: 1px solid var(--orca-border); border-radius: var(--orca-radius, 6px);
   color: var(--orca-foreground); background: var(--orca-background); caret-color: var(--orca-foreground); }
+textarea::placeholder { color: var(--orca-muted-foreground); opacity: 1; }
 .submit { display: block; min-height: 28px; padding: 4px 10px; border: 0; border-radius: var(--orca-radius, 6px);
   font-size: 12px; font-weight: 600; color: var(--orca-background); background: var(--orca-foreground); }
 .submit:disabled { color: var(--orca-muted-foreground); background: var(--ms-track); }

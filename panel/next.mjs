@@ -69,8 +69,9 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
       const submit = next.querySelector('[data-submit]')
       if (submit) {
         const count = Number(submit.dataset.count)
-        const complete = count > 0 ? (picks.get(key) ?? []).filter((pick) => pick !== undefined).length === count : Boolean(drafts.get(key)?.trim())
-        submit.disabled = !complete || pending.has(key) || !repeatable(outcome)
+        const picked = (picks.get(key) ?? []).filter((pick) => pick !== undefined).length
+        const complete = picked === 0 ? Boolean(drafts.get(key)?.trim()) : picked === count
+        submit.disabled = !complete || settling(key) || pending.has(key) || !repeatable(outcome)
       }
       const sending = pending.has(key) || outcome?.sent === true
       for (const button of next.querySelectorAll('[data-next], [data-submit]')) {
@@ -118,7 +119,9 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
     if (settling(key) || pending.has(key) || !repeatable(outcomes.get(key))) return
     if (pressed.hasAttribute('data-option')) {
       const chosen = picks.get(key) ?? []
-      chosen[Number(pressed.dataset.question)] = Number(pressed.dataset.option)
+      const question = Number(pressed.dataset.question)
+      const option = Number(pressed.dataset.option)
+      chosen[question] = chosen[question] === option ? undefined : option
       picks.set(key, chosen)
       restore()
       return
@@ -126,8 +129,8 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
     if (pressed.hasAttribute('data-submit')) {
       if (pressed.disabled) return
       const card = pressed.closest('[data-ask]')
-      const answers = (picks.get(key) ?? []).map((index, question) => ({
-        question, label: [...card.querySelectorAll('[data-option]')].find((option) => Number(option.dataset.question) === question && Number(option.dataset.option) === index).dataset.label
+      const answers = [...card.querySelectorAll('[data-option][aria-pressed="true"]')].map((option) => ({
+        question: Number(option.dataset.question), label: option.dataset.label
       }))
       void deliver(pressed, { id: card.dataset.ask, revision: Number(card.dataset.revision), answers, text: drafts.get(key) ?? '' }, true)
       return

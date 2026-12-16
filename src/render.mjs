@@ -27,14 +27,33 @@ function openedAt(value, now) {
     : `${date.getMonth() + 1}/${date.getDate()}`
 }
 
+function renderQuestion(question, position, key, canAnswer) {
+  const details = [question.context, question.impact].filter(Boolean)
+    .map((text) => `<p class="question-detail">${escape(text)}</p>`).join('')
+  const prompt = `<p class="${canAnswer ? 'ask' : 'ask-text'}">${escape(question.question)}</p>`
+  if (!canAnswer) return `<div class="question">${prompt}${details}</div>`
+  const buttons = question.options.map((option, index) => {
+    const recommended = option.label === question.recommended ? '<span class="recommended">推奨</span>' : ''
+    const label = `<span class="label">${escape(option.label)}${recommended}</span>`
+    const description = option.description ? `<span class="description">${escape(option.description)}</span>` : ''
+    return `<button type="button" class="action option" data-form="${escape(key)}" data-question="${position}" data-option="${index}" data-label="${escape(option.label)}" aria-pressed="false">${label}${description}</button>`
+  }).join('')
+  const options = `<div class="options" role="group" aria-label="${escape(question.question)}">${buttons}</div>`
+  return `<div class="question">${prompt}${details}${options}</div>`
+}
+
 function renderAsk(ask, now, mine) {
   const key = `${ask.id}\n${ask.revision}`
   const card = mine ? 'ask-card' : ''
   const head = `<h2 class="count"><span>${mine ? 'ask' : `${escape(ask.waits_on)} への ask`}</span><time datetime="${escape(ask.opened_at)}">${openedAt(ask.opened_at, now)}</time></h2>`
-  if (ask.can_answer === false) return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}${(ask.questions.length > 0 ? ask.questions.map((question) => question.question) : [ask.text]).map((text) => `<p class="ask-text">${escape(text)}</p>`).join('')}</section>`
-  const questions = ask.questions.map((question, position) => `<div class="question"><p class="ask">${escape(question.question)}</p><div class="options" role="group" aria-label="${escape(question.question)}">${question.options.map((option, index) => `<button type="button" class="action option" data-form="${escape(key)}" data-question="${position}" data-option="${index}" data-label="${escape(option.label)}" aria-pressed="false"><span class="label">${escape(option.label)}${option.label === question.recommended ? '<span class="recommended">推奨</span>' : ''}</span>${option.description ? `<span class="description">${escape(option.description)}</span>` : ''}</button>`).join('')}</div></div>`).join('')
-  const body = ask.questions.length > 0 ? `${questions}<textarea data-text="${escape(key)}" aria-label="補足（任意）" placeholder="補足（任意）" rows="2"></textarea>` : `<p class="ask-text">${escape(ask.text)}</p><textarea data-text="${escape(key)}" aria-label="回答" rows="3"></textarea>`
-  return `<section class="next ${card}" data-key="${escape(`ask\n${key}`)}" data-ask="${escape(ask.id)}" data-revision="${escape(ask.revision)}">${head}${body}<button type="button" class="submit" data-submit="${escape(key)}" data-count="${ask.questions.length}" disabled>回答を送信</button></section>`
+  const canAnswer = ask.can_answer !== false
+  const hasChoices = ask.questions.length > 0
+  const body = hasChoices ? ask.questions.map((question, position) => renderQuestion(question, position, key, canAnswer)).join('')
+    : `<p class="ask-text">${escape(ask.text)}</p>`
+  if (!canAnswer) return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}${body}</section>`
+  const label = hasChoices ? '自由記述・補足' : '回答'
+  const input = `<textarea data-text="${escape(key)}" aria-label="${label}"${hasChoices ? ` placeholder="${label}"` : ''} rows="${hasChoices ? 2 : 3}"></textarea>`
+  return `<section class="next ${card}" data-key="${escape(`ask\n${key}`)}" data-ask="${escape(ask.id)}" data-revision="${escape(ask.revision)}">${head}${body}${input}<button type="button" class="submit" data-submit="${escape(key)}" data-count="${ask.questions.length}" disabled>回答を送信</button></section>`
 }
 
 function nextButton(row, index, content) {
