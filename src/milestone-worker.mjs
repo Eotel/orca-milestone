@@ -30,12 +30,14 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
       const context = await orca.host.call('workspace.readContext')
       if (focusedId === undefined) focusedId = context?.workspaceId ?? null
     }
+    const focusedWorkspace = orca.host.call('workspace.list').then(({ workspaces }) =>
+      workspaces.find((row) => row.id === focusedId))
     const results = await Promise.allSettled([
-      core.workspaces(), core.turn(), orca.host.call('workspace.list')
+      focusedWorkspace.then((focused) => core.workspaces(focused?.path ?? '')), core.turn()
     ])
     for (const result of results) if (result.status === 'rejected') throw result.reason
-    const [snapshot, turn, { workspaces }] = results.map((result) => result.value)
-    const focused = workspaces.find((row) => row.id === focusedId)
+    const [snapshot, turn] = results.map((result) => result.value)
+    const focused = await focusedWorkspace
     turnItems = turn.items
     turnLabel = turn.label
     offline = false

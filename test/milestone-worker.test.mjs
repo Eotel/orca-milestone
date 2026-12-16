@@ -9,7 +9,7 @@ test('start reads both core resources and renders the focused path, posting only
   const h = harness(t)
   await h.worker.start()
   assert.deepEqual(h.requests.filter(([url]) => !url.endsWith('/events')).map(([url]) => url), [
-    'http://board.test/api/v1/workspaces', 'http://board.test/api/v1/turn'
+    'http://board.test/api/v1/turn', 'http://board.test/api/v1/workspaces?focus=%2Fwork%2Fapp'
   ])
   const doc = documentOf(h)
   assert.equal(doc.querySelector('h1').textContent, 'app')
@@ -71,6 +71,7 @@ test('changed SSE, all agent events, focused workspace events and the 30 second 
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(documentOf(h).querySelector('h1').textContent, 'other')
   assert.equal(documentOf(h).querySelector('.agent').textContent, 'Codex 入力待ち')
+  assert.equal(h.requests.at(-1)[0], 'http://board.test/api/v1/workspaces?focus=%2Fwork%2Fother')
   h.worker.agentChanged({ paneKey: 'p', state: 'working' })
   t.mock.timers.tick(150)
   await new Promise((resolve) => setImmediate(resolve))
@@ -250,7 +251,7 @@ test('one failed GET waits for the other GET before allowing a further refresh',
   await new Promise((resolve) => setImmediate(resolve))
   const two = h.worker.refresh()
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(h.requests.filter(([url]) => url.endsWith('/workspaces')).length, 2)
+  assert.equal(h.requests.filter(([url]) => new URL(url).pathname.endsWith('/workspaces')).length, 2)
   release()
   await Promise.all([one, two])
   assert.equal(h.status().text, 'ボード未接続')
