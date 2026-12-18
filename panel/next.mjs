@@ -2,7 +2,7 @@ export const SETTLE_MS = 1500
 
 const REFUSALS = {
   stale: '次の作業が変わったため送信しませんでした。',
-  typing: 'Codex の入力欄に未送信のテキストがあるため送信しませんでした。',
+  typing: '入力欄に未送信のテキストがあるため送信しませんでした。',
   changed: 'ask が変わったため送信しませんでした。',
   timeout: '送信の結果を確認できませんでした。',
   failed: '送信に失敗しました。'
@@ -32,6 +32,7 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
   const arrived = new Map()
   const outcomes = new Map()
   const pending = new Set()
+  const expanded = new Set()
   const settling = (offer) => now() - (arrived.get(offer) ?? -Infinity) < settleMs
   const locked = (offer) => settling(offer) || pending.has(offer) || !repeatable(outcomes.get(offer))
   for (const element of root.querySelectorAll('[data-next], [data-form], [data-submit]')) arrived.set(offerOf(element), -Infinity)
@@ -43,6 +44,7 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
       arrived.delete(offer)
       picks.delete(offer)
       drafts.delete(offer)
+      expanded.delete(offer)
       if (outcomes.get(offer)?.reason !== 'timeout') outcomes.delete(offer)
     }
     for (const offer of shown) {
@@ -56,6 +58,7 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
     settle()
     for (const next of root.querySelectorAll('.next')) {
       const control = next.querySelector('[data-next], [data-submit]')
+      if (!control) continue
       const key = offerOf(control)
       const outcome = outcomes.get(key)
       next.classList.toggle('settling', settling(key))
@@ -67,16 +70,31 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
         option.setAttribute('aria-disabled', String(locked(key)))
       }
       const textarea = next.querySelector('textarea')
-      if (textarea) textarea.value = drafts.get(key) ?? ''
+      const draft = drafts.get(key) ?? ''
+      if (textarea && textarea.value !== draft) textarea.value = draft
       const submit = next.querySelector('[data-submit]')
       if (submit) {
         const count = Number(submit.dataset.count)
         const picked = (picks.get(key) ?? []).filter((pick) => pick !== undefined).length
-        const complete = picked === 0 ? Boolean(drafts.get(key)?.trim()) : picked === count
+        const complete = picked === 0 ? Boolean(draft.trim()) : picked === count
         submit.disabled = !complete || locked(key)
+      }
+      const toggle = next.querySelector('[data-expand]')
+      if (toggle) {
+        const open = expanded.has(toggle.dataset.expand)
+        const message = next.querySelector('.trigger-message')
+        message?.classList.toggle('expanded', open)
+        toggle.setAttribute('aria-expanded', String(open))
+        toggle.textContent = open ? '折りたたむ' : '続きを表示'
+        if (message && message.clientHeight > 0 && !open) {
+          toggle.hidden = message.scrollHeight <= message.clientHeight + 1
+        } else {
+          toggle.hidden = false
+        }
       }
       const sending = pending.has(key) || outcome?.sent === true
       for (const button of next.querySelectorAll('[data-next], [data-submit]')) {
+        if (button.hasAttribute('data-next')) button.disabled = locked(key)
         button.classList.toggle('sending', sending && (button.hasAttribute('data-submit') || Number(button.dataset.index) === outcome?.index))
       }
       const shown = statusOf(pending.has(key), outcome)
@@ -115,6 +133,14 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
   })
 
   root.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-expand]')
+    if (toggle) {
+      const id = toggle.dataset.expand
+      if (expanded.has(id)) expanded.delete(id)
+      else expanded.add(id)
+      restore()
+      return
+    }
     const pressed = event.target.closest('[data-next], [data-form], [data-submit]')
     if (!pressed) return
     const key = offerOf(pressed)

@@ -31,13 +31,23 @@ const focus = row('search-filters', agent(), steps, { asks: [{
 if (flag === '--next') {
   focus.agents = agent('done')
   focus.asks = []
-  focus.next = { id: 'sample-next', agent: 'claude', suggestions: [{ label: '条件を URL に残す', prompt: '「絞り込みの条件を URL に残す」を進めてください' }] }
+  focus.next = {
+    id: 'sample-next', agent: 'claude', stopped_at: '2026-11-18T20:41:00+09:00',
+    last_done_step: '完了した step 3',
+    last_message: '検索条件の入力部品を追加しました。URL への保存に進めます。',
+    suggestions: [{ label: '条件を URL に残す', prompt: '「絞り込みの条件を URL に残す」を進めてください' }]
+  }
 }
 const workspaces = [focus,
   row('release-notes', agent('waiting'), { source: 'none', goal: null, done: 0, total: 0, items: [] }),
   row('checkout-retry', agent(), { ...steps, goal: '決済の再試行を直す', done: 0, total: 5 }),
   row('docs-refresh', agent('done'), { ...steps, goal: 'README を更新する', done: 1, total: 3 }, {
-    next: { id: 'sample-other', agent: 'claude', suggestions: [{ label: '手順を書き直す', prompt: '「インストール手順を書き直す」を進めてください' }] }
+    next: {
+      id: 'sample-other', agent: 'claude', stopped_at: '2026-11-18T20:15:00+09:00',
+      last_done_step: '構成を見直す',
+      last_message: '構成の整理を終えました。インストール手順の更新が残っています。',
+      suggestions: [{ label: '手順を書き直す', prompt: '「インストール手順を書き直す」を進めてください' }]
+    }
   })
 ]
 const turn = { label: 'Owner の番', items: [
