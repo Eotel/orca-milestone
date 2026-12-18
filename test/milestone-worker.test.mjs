@@ -309,3 +309,64 @@ test('the focused cards show what a press sends and no form for an ask the core 
   assert.deepEqual([...doc.querySelectorAll('.proposal .suggestion')].map((node) => [node.querySelector('p').textContent, node.querySelector('button').textContent]),
     [['「Step」を進めてください', 'Claude に送信']])
 })
+
+test('next offers show when the agent stopped, the last done step, and the last message without inventing missing fields', async (t) => {
+  const sameDay = '2026-11-18T12:00:00+09:00'
+  const earlierDay = '2026-11-17T09:05:00+09:00'
+  const sameDayLabel = `${new Date(sameDay).toTimeString().slice(0, 5)} 停止`
+  const earlierDate = new Date(earlierDay)
+  const earlierDayLabel = `${earlierDate.getMonth() + 1}/${earlierDate.getDate()} ${earlierDate.toTimeString().slice(0, 5)} 停止`
+  const longMessage = '長い発言です。'.repeat(12)
+  const h = harness(t, { workspaces: [
+    workspace('app', {
+      agents: [{ agent: 'claude', state: 'done' }],
+      next: {
+        id: 'offer:focus', agent: 'claude', stopped_at: sameDay,
+        last_done_step: '<b>Finished step</b>', last_message: `<script>alert(1)</script>${longMessage}`,
+        suggestions: [{ label: 'Next', prompt: '「Next」を進めてください' }]
+      }
+    }),
+    workspace('other', {
+      agents: [{ agent: 'codex', state: 'done' }],
+      next: {
+        id: 'offer:other', agent: 'codex', stopped_at: earlierDay,
+        last_done_step: '   ', last_message: '修正待ちです',
+        suggestions: [{ label: 'Continue', prompt: '「Continue」を進めてください' }]
+      }
+    }),
+    workspace('minimal', {
+      agents: [{ agent: 'claude', state: 'done' }],
+      next: {
+        id: 'offer:min', agent: 'claude', stopped_at: null,
+        last_done_step: null, last_message: null,
+        suggestions: [{ label: 'Go', prompt: '「Go」を進めてください' }]
+      }
+    }),
+    workspace('empty-suggestions', {
+      agents: [{ agent: 'claude', state: 'done' }],
+      next: { id: 'offer:empty', agent: 'claude', stopped_at: sameDay, suggestions: [] }
+    })
+  ] })
+  await h.worker.start()
+  const doc = documentOf(h)
+  const proposal = doc.querySelector('section.proposal')
+  assert.equal(proposal.querySelector('h2 time').textContent, sameDayLabel)
+  assert.equal(proposal.querySelector('.trigger-done .trigger-step').textContent, '<b>Finished step</b>')
+  assert.equal(proposal.querySelector('.trigger-message').textContent, `<script>alert(1)</script>${longMessage}`)
+  assert.equal(proposal.querySelector('[data-expand]').getAttribute('aria-expanded'), 'false')
+  assert.equal(proposal.querySelector('[data-next]').getAttribute('aria-label'), '「Next」を Claude に送信')
+  assert.equal(proposal.querySelector('script, b'), null)
+
+  const other = doc.querySelector('.others [data-key="/work/other"] .row-next')
+  assert.equal(other.querySelector('.trigger time').textContent, earlierDayLabel)
+  assert.equal(other.querySelector('.trigger-done-inline'), null)
+  assert.equal(other.querySelector('.trigger-message').textContent, '修正待ちです')
+  assert.equal(other.querySelector('[data-expand]'), null)
+  assert.equal(other.querySelector('.suggestion p').textContent, '「Continue」を進めてください')
+  assert.equal(other.querySelector('[data-next]').getAttribute('aria-label'), 'other の Codex に「Continue」を送信')
+  assert.equal(other.querySelector('[data-next]').dataset.index, '0')
+
+  const minimal = doc.querySelector('.others [data-key="/work/minimal"] .row-next')
+  assert.equal(minimal.querySelector('.trigger'), null)
+  assert.equal(doc.querySelector('.others [data-key="/work/empty-suggestions"] .row-next'), null)
+})

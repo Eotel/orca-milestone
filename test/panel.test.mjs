@@ -239,3 +239,32 @@ test('the board button opens the board once and reports a failure beside the but
   assert.match(root.querySelector('.status').textContent, /ボードを開けませんでした/)
   assert.equal(root.querySelector('[data-board]').disabled, false)
 })
+
+test('next buttons expose disabled while settling and trigger message expand survives patches', () => {
+  const root = body()
+  let time = 0
+  const timers = []
+  const control = sendOnPress(root, async () => ({ sent: true }), {
+    now: () => time,
+    later: (run) => timers.push(run)
+  })
+  const html = '<main><section class="next proposal" data-key="k1"><div class="trigger"><div class="trigger-body"><p class="trigger-message">長い発言</p><button type="button" class="trigger-toggle" data-expand="o1" aria-expanded="false">続きを表示</button></div></div><ol class="actions"><li class="suggestion"><button type="button" data-next="o1" data-path="/work/app" data-index="0">Claude に送信</button></li></ol></section></main>'
+  patchChildren(root, html)
+  control.restore()
+  assert.equal(root.querySelector('[data-next]').disabled, true)
+  const toggle = root.querySelector('[data-expand]')
+  toggle.click()
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+  assert.equal(toggle.textContent, '折りたたむ')
+  assert.ok(root.querySelector('.trigger-message').classList.contains('expanded'))
+  patchChildren(root, html)
+  control.restore()
+  assert.equal(root.querySelector('[data-expand]').getAttribute('aria-expanded'), 'true')
+  assert.ok(root.querySelector('.trigger-message').classList.contains('expanded'))
+  time = 1500
+  timers.splice(0).forEach((run) => run())
+  assert.equal(root.querySelector('[data-next]').disabled, false)
+  root.querySelector('[data-expand]').click()
+  assert.equal(root.querySelector('[data-expand]').getAttribute('aria-expanded'), 'false')
+  assert.ok(!root.querySelector('.trigger-message').classList.contains('expanded'))
+})
