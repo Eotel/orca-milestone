@@ -14,7 +14,7 @@ export default async function activate(orca) {
   orca.panels.handle('workspace.open', ({ path }) => worker.openWorkspace(path))
   orca.panels.handle('next.send', worker.sendNext)
   orca.panels.handle('ask.answer', worker.answerAsk)
-  orca.panels.handle('board.open', worker.openBoard)
+  orca.panels.handle('board.open', () => worker.openBoard())
   orca.commands.register('milestone.refresh', async () => {
     await worker.refresh()
     return 'Milestones refreshed'
