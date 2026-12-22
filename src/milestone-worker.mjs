@@ -21,6 +21,7 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
   let turnLabel = ''
   let turnFocusId
   let focusedAsks = []
+  let boardNavigation = Promise.resolve()
   let offline = false
 
   function publish(html) {
@@ -141,8 +142,12 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
 
   async function openTurn() {
     await start()
-    if (turnFocusId !== focusedId) await refresh()
-    const oldestAsk = turnFocusId === focusedId ? focusedAsks[0] : undefined
+    while (turnFocusId !== focusedId) {
+      const requestedId = focusedId
+      await refresh()
+      if (focusedId === requestedId && turnFocusId !== requestedId) return { opened: false }
+    }
+    const oldestAsk = focusedAsks[0]
     if (oldestAsk) {
       const result = await openBoard(oldestAsk.id)
       if (!result.opened) throw new Error('ボードで質問を開けませんでした')
@@ -189,7 +194,9 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
       const target = workspaces.find((row) => row.name === (settings.boardWorkspace ?? 'triage-lead')) ?? workspaces.find((row) => row.id === focusedId)
       if (!target) return { opened: false }
       await orca.host.call('workspace.open', { workspaceId: target.id })
-      await openBoardTab(cli, target.path, core.url, { run: runCli, commitment })
+      const navigation = boardNavigation.then(() => openBoardTab(cli, target.path, core.url, { run: runCli, commitment }))
+      boardNavigation = navigation.catch(() => {})
+      await navigation
       return { opened: true }
     } catch (error) {
       orca.log(`milestone: could not open board: ${error.message}`)

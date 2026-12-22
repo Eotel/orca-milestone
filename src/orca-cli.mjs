@@ -29,8 +29,10 @@ export async function openBoardTab(cli, path, url, { run = runOrca, commitment }
   if (commitment) {
     board.searchParams.set('commitment', commitment)
     url = board.href
-    if (tab && tab.url !== url) {
-      const navigated = await run(cli, ['goto', '--url', url, '--page', tab.browserPageId, '--worktree', worktree, '--json'], 65_000)
+    if (tab) {
+      const target = JSON.stringify(url)
+      const select = `if (location.href !== ${target}) history.pushState(null, '', ${target}); dispatchEvent(new PopStateEvent('popstate'))`
+      const navigated = await run(cli, ['eval', '--expression', select, '--page', tab.browserPageId, '--expect-url', tab.url, '--worktree', worktree, '--json'])
       if (!navigated.ok) throw new Error(navigated.error.message)
     }
   }
