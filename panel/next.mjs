@@ -33,14 +33,19 @@ export function sendOnPress(root, send, { answerAsk, now = Date.now, settleMs = 
   const outcomes = new Map()
   const pending = new Set()
   const expanded = new Set()
+  let workspace
   const settling = (offer) => now() - (arrived.get(offer) ?? -Infinity) < settleMs
   const locked = (offer) => settling(offer) || pending.has(offer) || !repeatable(outcomes.get(offer))
   for (const element of root.querySelectorAll('[data-next], [data-form], [data-submit]')) arrived.set(offerOf(element), -Infinity)
 
   function settle() {
+    const main = root.querySelector('main[data-workspace]')
+    const currentWorkspace = main?.dataset.workspace
+    const preserveDrafts = currentWorkspace === workspace && main?.hasAttribute('data-compact')
+    workspace = currentWorkspace
     const shown = new Set([...root.querySelectorAll('[data-next], [data-form], [data-submit]')].map(offerOf))
     for (const offer of arrived.keys()) {
-      if (shown.has(offer)) continue
+      if (shown.has(offer) || (preserveDrafts && (drafts.has(offer) || picks.has(offer)))) continue
       arrived.delete(offer)
       picks.delete(offer)
       drafts.delete(offer)

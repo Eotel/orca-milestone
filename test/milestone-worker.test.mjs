@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { patchChildren } from '../panel/patch.mjs'
+import { sendOnPress } from '../panel/next.mjs'
 import { ask as askFixture, harness, turnItem as turnFixture, workspace } from './core-fixture.mjs'
 
 const documentOf = (h) => new JSDOM(h.html()).window.document
@@ -72,6 +73,53 @@ test('a reply retains its field and focus when an oversized update needs a notic
   assert.equal(doc.querySelector('textarea'), input)
   assert.equal(doc.activeElement, input)
   assert.equal(input.value, 'Draft reply')
+})
+
+test('a temporarily summarized ask restores the selected option and draft at the same revision', async (t) => {
+  const question = { ...askFixture().questions[0], context: 'Detail '.repeat(2600) }
+  const h = harness(t, { workspaces: [workspace('app', { asks: [askFixture({ questions: [question] })] })] })
+  await h.worker.start()
+  const doc = documentOf(h)
+  const presses = sendOnPress(doc.body, () => {}, { settleMs: 0, later: () => {} })
+  const input = doc.querySelector('textarea')
+  input.value = 'Draft reply'
+  input.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }))
+  doc.querySelector('[data-option]').click()
+  h.state.workspaces.push(workspace('other', {
+    next: { id: 'long', agent: 'codex', suggestions: [{ label: 'Next step', prompt: 'Detail '.repeat(50_000) }] }
+  }))
+  await h.worker.refresh()
+  patchChildren(doc.body, h.html())
+  presses.restore()
+  assert.equal(doc.querySelector('textarea'), null)
+  h.state.workspaces.pop()
+  await h.worker.refresh()
+  patchChildren(doc.body, h.html())
+  presses.restore()
+  assert.equal(doc.querySelector('textarea').value, 'Draft reply')
+  assert.equal(doc.querySelector('[data-option]').getAttribute('aria-pressed'), 'true')
+})
+
+test('omitting earlier asks preserves the focused answer control and caret', async (t) => {
+  const otherAsks = Array.from({ length: 5 }, (_, index) => askFixture({ id: `ask:large-${index}`, text: 'Detail '.repeat(2050), questions: [] }))
+  const h = harness(t, { workspaces: [workspace('app', { asks: [
+    ...otherAsks, askFixture({ opened_at: '2026-11-17T10:00:00+09:00' })
+  ] })] })
+  await h.worker.start()
+  const doc = documentOf(h)
+  const input = doc.querySelector('[data-ask="ask:a"] textarea')
+  input.value = 'Draft reply'
+  input.focus()
+  input.setSelectionRange(3, 7)
+  h.state.workspaces.push(workspace('other', {
+    next: { id: 'long', agent: 'codex', suggestions: [{ label: 'Next step', prompt: 'Detail '.repeat(50_000) }] }
+  }))
+  await h.worker.refresh()
+  patchChildren(doc.body, h.html())
+  assert.equal(doc.querySelector('[data-ask="ask:large-4"]'), null)
+  assert.equal(doc.querySelector('[data-ask="ask:a"] textarea'), input)
+  assert.equal(doc.activeElement, input)
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [3, 7])
 })
 
 test('start reads both core resources and renders the focused path, posting only changed HTML', async (t) => {

@@ -17,12 +17,22 @@ function keyOf(node) {
 }
 
 function patchNodes(parent, wanted) {
-  const current = [...parent.childNodes]
+  const groups = Map.groupBy([...parent.childNodes].reverse(), keyOf)
+  const matches = wanted.map((node) => groups.get(keyOf(node))?.pop())
+  for (const extras of groups.values()) {
+    for (const extra of extras) parent.removeChild(extra)
+  }
+
+  let cursor = parent.firstChild
   wanted.forEach((to, index) => {
-    const from = current[index]
+    const from = matches[index]
     if (!from) {
-      parent.appendChild(to)
-    } else if (from.nodeType !== to.nodeType || from.nodeName !== to.nodeName || keyOf(from) !== keyOf(to)) {
+      parent.insertBefore(to, cursor)
+      return
+    }
+    if (from !== cursor) parent.insertBefore(from, cursor)
+    cursor = from.nextSibling
+    if (from.nodeType !== to.nodeType || from.nodeName !== to.nodeName) {
       parent.replaceChild(to, from)
     } else if (from.nodeType === 1) {
       patchAttributes(from, to)
@@ -31,7 +41,6 @@ function patchNodes(parent, wanted) {
       from.nodeValue = to.nodeValue
     }
   })
-  for (const extra of current.slice(wanted.length)) parent.removeChild(extra)
 }
 
 export function patchChildren(element, html) {

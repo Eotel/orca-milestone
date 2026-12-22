@@ -178,7 +178,8 @@ function renderPanel(model, compact = false) {
     return compact && htmlBytes(html) > 8 * KIB ? renderOther({ ...item, next: null }, model.now) : html
   }, compact ? 56 * KIB : Infinity)
   const others = entries ? `<section class="others"><h2>ほかの workspace</h2><ol class="rows">${entries}</ol></section>` : ''
-  return `<main>${header}${compact ? TRUNCATED : NO_TRUNCATION}${asks}${work}${renderTurn(model.turn, model.now, compact)}${others}</main>${FOOTER}`
+  const scope = row ? ` data-workspace="${escape(preview(row.path))}"` : ''
+  return `<main${scope}${compact ? ' data-compact' : ''}>${header}${compact ? TRUNCATED : NO_TRUNCATION}${asks}${work}${renderTurn(model.turn, model.now, compact)}${others}</main>${FOOTER}`
 }
 
 export function renderBody(model) {
