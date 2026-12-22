@@ -8,6 +8,7 @@ const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' }
 const AGENT_STATES = { working: '作業中', waiting: '入力待ち', blocked: '入力待ち', done: '待機中' }
 const FOOTER = '<footer><button type="button" data-board>ボードを開く</button><p class="status" role="status"></p></footer>'
 const TRUNCATED = '<p class="empty">一部を省略しています。ボードで全文を確認できます。</p>'
+const NO_TRUNCATION = '<p class="empty" hidden></p>'
 const KIB = 1024
 const PANEL_LIMIT = 256 * KIB
 const PREVIEW_LIMIT = 1024
@@ -177,7 +178,7 @@ function renderPanel(model, compact = false) {
     return compact && htmlBytes(html) > 8 * KIB ? renderOther({ ...item, next: null }, model.now) : html
   }, compact ? 56 * KIB : Infinity)
   const others = entries ? `<section class="others"><h2>ほかの workspace</h2><ol class="rows">${entries}</ol></section>` : ''
-  return `<main>${header}${compact ? TRUNCATED : ''}${asks}${work}${renderTurn(model.turn, model.now, compact)}${others}</main>${FOOTER}`
+  return `<main>${header}${compact ? TRUNCATED : NO_TRUNCATION}${asks}${work}${renderTurn(model.turn, model.now, compact)}${others}</main>${FOOTER}`
 }
 
 export function renderBody(model) {

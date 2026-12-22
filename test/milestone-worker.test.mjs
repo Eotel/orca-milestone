@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
+import { patchChildren } from '../panel/patch.mjs'
 import { ask as askFixture, harness, turnItem as turnFixture, workspace } from './core-fixture.mjs'
 
 const documentOf = (h) => new JSDOM(h.html()).window.document
@@ -54,6 +55,23 @@ test('an oversized panel still sends bounded HTML with current asks and work', a
   h.state.workspaces = [workspace('app', { asks: [askFixture()] })]
   await h.worker.refresh()
   assert.ok(documentOf(h).querySelector('[data-ask="ask:a"] [data-option]'))
+})
+
+test('a reply retains its field and focus when an oversized update needs a notice', async (t) => {
+  const h = harness(t, { workspaces: [workspace('app', { asks: [askFixture()] })] })
+  await h.worker.start()
+  const doc = documentOf(h)
+  const input = doc.querySelector('textarea')
+  input.value = 'Draft reply'
+  input.focus()
+  h.state.workspaces.push(workspace('other', {
+    next: { id: 'long', agent: 'codex', suggestions: [{ label: 'Next step', prompt: 'Detail '.repeat(50_000) }] }
+  }))
+  await h.worker.refresh()
+  patchChildren(doc.body, h.html())
+  assert.equal(doc.querySelector('textarea'), input)
+  assert.equal(doc.activeElement, input)
+  assert.equal(input.value, 'Draft reply')
 })
 
 test('start reads both core resources and renders the focused path, posting only changed HTML', async (t) => {
