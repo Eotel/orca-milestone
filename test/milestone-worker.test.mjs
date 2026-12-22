@@ -1,9 +1,60 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
-import { harness, workspace } from './core-fixture.mjs'
+import { ask as askFixture, harness, turnItem as turnFixture, workspace } from './core-fixture.mjs'
 
 const documentOf = (h) => new JSDOM(h.html()).window.document
+
+test('a 300-character turn title fits the status bar and leaves the ask visible', async (t) => {
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [askFixture()] })],
+    items: [turnFixture({ title: '📝'.repeat(300) })]
+  })
+  await h.worker.start()
+  assert.ok(documentOf(h).querySelector('[data-ask="ask:a"]'))
+  assert.equal(h.status().tone, 'warning')
+  assert.ok(h.status().tooltip.startsWith('app\n📝'))
+  assert.ok(h.status().tooltip.endsWith('📝…'))
+  assert.ok(h.status().tooltip.length <= 256)
+})
+
+test('a status bar rejection leaves the panel usable even at startup and during later refreshes', async (t) => {
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [askFixture()] })],
+    statusError: new Error('status bar unavailable')
+  })
+  assert.match((await h.worker.view()).html, /公開の時期は？/)
+  assert.ok(documentOf(h).querySelector('.steps-card'))
+  h.state.workspaces = [workspace('app', { asks: [askFixture({ questions: [], text: 'Updated ask' })] })]
+  await h.worker.refresh()
+  assert.match(h.html(), /Updated ask/)
+  assert.doesNotMatch(h.html(), /ボードに接続できません/)
+})
+
+test('an oversized panel still sends bounded HTML with current asks and work', async (t) => {
+  const largeBody = '長い本文 <>&"\n'.repeat(25_000)
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [
+      askFixture({ questions: [], text: largeBody }),
+      askFixture({ id: 'ask:older', opened_at: '2026-11-18T10:00:00+09:00', questions: [], text: 'Another ask' })
+    ] }), ...Array.from({ length: 800 }, (_, index) => workspace(`other-${index}`))],
+    items: [turnFixture()]
+  })
+  await h.worker.start()
+  assert.ok(Buffer.byteLength(JSON.stringify({ html: h.html() })) <= 256 * 1024)
+  const doc = documentOf(h)
+  assert.match(doc.querySelector('.ask-card').textContent, /長い本文 <>&"/)
+  assert.match(doc.querySelector('.ask-card').textContent, /…/)
+  assert.match(doc.querySelector('[data-ask="ask:older"]').textContent, /Another ask/)
+  assert.ok(doc.querySelector('.steps-card'))
+  assert.ok(doc.querySelector('.turn-row [data-open]'))
+  assert.ok(doc.querySelector('.others .row [data-open]'))
+  assert.ok(doc.querySelector('[data-board]'))
+  assert.equal((await h.worker.view()).html, h.html())
+  h.state.workspaces = [workspace('app', { asks: [askFixture()] })]
+  await h.worker.refresh()
+  assert.ok(documentOf(h).querySelector('[data-ask="ask:a"] [data-option]'))
+})
 
 test('start reads both core resources and renders the focused path, posting only changed HTML', async (t) => {
   const h = harness(t)

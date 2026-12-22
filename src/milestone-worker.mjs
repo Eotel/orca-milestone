@@ -2,8 +2,10 @@ import { createCoreClient } from './core-client.mjs'
 import { buildModel } from './model.mjs'
 import { renderBody } from './render.mjs'
 import { openBoardTab } from './orca-cli.mjs'
+import { truncate } from './truncate.mjs'
 
 const errorReason = (error) => error.name === 'TimeoutError' ? 'timeout' : 'failed'
+const TOOLTIP_LIMIT = 256
 
 export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, runCli }) {
   const core = createCoreClient({ fetch, url })
@@ -21,8 +23,8 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
 
   function publish(html) {
     if (html === lastHtml) return
-    lastHtml = html
     orca.panels.post('view.changed', { html })
+    lastHtml = html
   }
 
   async function refreshOnce() {
@@ -30,31 +32,43 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
       const context = await orca.host.call('workspace.readContext')
       if (focusedId === undefined) focusedId = context?.workspaceId ?? null
     }
-    const selection = orca.host.call('workspace.list').then(({ workspaces }) => ({
-      id: focusedId,
-      focused: workspaces.find((row) => row.id === focusedId)
-    }))
-    const results = await Promise.allSettled([
-      selection.then(({ focused }) => core.workspaces(focused?.path ?? '')), core.turn()
+    const { workspaces } = await orca.host.call('workspace.list')
+    const id = focusedId
+    const focused = workspaces.find((row) => row.id === id)
+    const [turn, snapshot] = await Promise.allSettled([
+      core.turn(), core.workspaces(focused?.path ?? '')
     ])
-    const { id, focused } = await selection
     if (id !== focusedId) return
-    for (const result of results) if (result.status === 'rejected') throw result.reason
-    const [snapshot, turn] = results.map((result) => result.value)
-    turnItems = turn.items
-    turnLabel = turn.label
+    const failed = [snapshot, turn].find((result) => result.status === 'rejected')
+    if (failed) {
+      turnItems = []
+      offline = true
+      publish(renderBody({ unavailable: true, url: core.url }))
+      orca.log(`milestone: board read failed: ${failed.reason.message}`)
+      await updateStatus()
+      return
+    }
+    turnItems = turn.value.items
+    turnLabel = turn.value.label
     offline = false
-    publish(renderBody(buildModel(focused, snapshot.workspaces, turn, now())))
+    publish(renderBody(buildModel(focused, snapshot.value.workspaces, turn.value, now())))
     await updateStatus()
   }
 
-  function updateStatus() {
+  async function updateStatus() {
     const oldest = turnItems[0]
-    if (offline) return orca.host.call('statusBar.update', { id: 'turn', text: 'ボード未接続', tone: 'danger', tooltip: `ボードに接続できません ${core.url}`, visible: true })
-    return orca.host.call('statusBar.update', oldest ? {
-      id: 'turn', text: `${turnLabel} ${turnItems.length}`, tone: 'warning',
+    const status = offline ? {
+      text: 'ボード未接続', tone: 'danger', tooltip: `ボードに接続できません ${core.url}`, visible: true
+    } : oldest ? {
+      text: `${turnLabel} ${turnItems.length}`, tone: 'warning',
       tooltip: `${oldest.workspace}\n${oldest.title}`, visible: true
-    } : { id: 'turn', visible: false })
+    } : { visible: false }
+    if (status.tooltip) status.tooltip = truncate(status.tooltip, TOOLTIP_LIMIT)
+    try {
+      await orca.host.call('statusBar.update', { id: 'turn', ...status })
+    } catch (error) {
+      orca.log(`milestone: status bar update failed: ${error.message}`)
+    }
   }
 
   async function refresh() {
@@ -68,10 +82,6 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
         try {
           await refreshOnce()
         } catch (error) {
-          turnItems = []
-          offline = true
-          publish(renderBody({ unavailable: true, url: core.url }))
-          await updateStatus()
           orca.log(`milestone: refresh failed: ${error.message}`)
         }
       } while (rerun)
