@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { patchChildren } from '../panel/patch.mjs'
 import { sendOnPress } from '../panel/next.mjs'
-import { ask as askFixture, harness, turnItem as turnFixture, workspace } from './core-fixture.mjs'
+import { ask as askFixture, flush, harness, turnItem as turnFixture, workspace } from './core-fixture.mjs'
 
 const documentOf = (h) => new JSDOM(h.html()).window.document
 
@@ -345,6 +345,124 @@ test('board opens in the configured workspace and switches its matching browser 
     ['bundled-orca', ['tab', 'list', '--worktree', 'path:/work/control', '--json']],
     ['bundled-orca', ['tab', 'switch', '--page', 'board-page', '--worktree', 'path:/work/control', '--focus', '--json']]
   ])
+})
+
+test('the status bar counts the focused workspace asks and opens its oldest in the existing board tab', async (t) => {
+  const cliCalls = []
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [
+      askFixture({ id: 'new' }), askFixture({ id: 'ask:old & local' }), askFixture({ id: 'other-owner' })
+    ] })],
+    items: [
+      turnFixture({ id: 'elsewhere', workspace: 'elsewhere', path: '/work/elsewhere' }),
+      turnFixture({ id: 'ask:old & local', title: 'Confirm changes', path: null }),
+      turnFixture({ id: 'new' })
+    ],
+    settings: { boardWorkspace: 'control' },
+    hostRows: [
+      { id: 'identity:app', name: 'app', path: '/work/app' },
+      { id: 'identity:control', name: 'control', path: '/work/control' },
+      { id: 'identity:elsewhere', name: 'elsewhere', path: '/work/elsewhere' }
+    ],
+    runCli: async (_cli, args) => {
+      cliCalls.push(args)
+      return { ok: true, result: { tabs: [
+        { browserPageId: 'similar-origin', url: 'http://board.test.example/commitments' },
+        { browserPageId: 'board-page', url: 'http://board.test/?commitment=another' }
+      ] } }
+    }
+  })
+  await h.worker.start()
+  assert.equal(h.status().text, 'この作業場の ask 2 件')
+  assert.equal(h.status().tooltip, 'app\nConfirm changes')
+  assert.deepEqual(await h.worker.openTurn(), { opened: true })
+  assert.deepEqual(cliCalls[0], ['tab', 'list', '--worktree', 'path:/work/control', '--json'])
+  assert.deepEqual(cliCalls[1].slice(0, 2), ['eval', '--expression'])
+  assert.match(cliCalls[1][2], /commitment=ask%3Aold\+%26\+local/)
+  assert.match(cliCalls[1][2], /PopStateEvent/)
+  assert.deepEqual(cliCalls[1].slice(3), ['--page', 'board-page', '--expect-url', 'http://board.test/?commitment=another', '--worktree', 'path:/work/control', '--json'])
+  assert.deepEqual(cliCalls[2], ['tab', 'switch', '--page', 'board-page', '--worktree', 'path:/work/control', '--focus', '--json'])
+  h.worker.workspaceChanged({ context: { workspaceId: 'identity:elsewhere' } })
+  assert.deepEqual(await h.worker.openTurn(), { opened: true })
+  assert.equal(h.status().text, 'Owner の番 3')
+  assert.deepEqual(h.calls.at(-1), ['workspace.open', { workspaceId: 'identity:elsewhere' }])
+  assert.equal(cliCalls.length, 3)
+})
+
+test('the status bar creates a board tab with the focused ask selected when none is open', async (t) => {
+  const cliCalls = []
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [askFixture()] })],
+    runCli: async (_cli, args) => {
+      cliCalls.push(args)
+      return { ok: true, result: { tabs: [] } }
+    }
+  })
+  assert.deepEqual(await h.worker.openTurn(), { opened: true })
+  assert.deepEqual(cliCalls.at(-1), ['tab', 'create', '--url', 'http://board.test/?commitment=ask%3Aa', '--worktree', 'path:/work/app', '--json'])
+})
+
+test('a failed board navigation rejects the status bar command so Orca can display an error', async (t) => {
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [askFixture()] })],
+    runCli: async (_cli, args) => args[1] === 'list'
+      ? { ok: true, result: { tabs: [{ browserPageId: 'board-page', url: 'http://board.test/' }] } }
+      : { ok: false, error: { message: 'The tab closed' } }
+  })
+  await assert.rejects(h.worker.openTurn(), /ボードで質問を開けませんでした/)
+})
+
+test('a focus change during a status bar refresh uses the new workspace ask', async (t) => {
+  const cliCalls = []
+  const names = ['app', 'other', 'new']
+  const h = harness(t, {
+    workspaces: names.map((name) => workspace(name, { asks: [askFixture({ id: `ask:${name}` })] })),
+    hostRows: names.map((name) => ({ id: name, name, path: `/work/${name}` })),
+    context: { workspaceId: 'app' },
+    items: names.map((name) => turnFixture({ id: `ask:${name}`, path: `/work/${name}` })),
+    runCli: async (_cli, args) => {
+      cliCalls.push(args)
+      return { ok: true, result: { tabs: [] } }
+    }
+  })
+  await h.worker.start()
+  const gate = Promise.withResolvers()
+  h.state.turnGate = gate.promise
+  h.worker.workspaceChanged({ context: { workspaceId: 'other' } })
+  const clicked = h.worker.openTurn()
+  await flush()
+  assert.ok(h.requests.some(([url]) => url.endsWith('focus=%2Fwork%2Fother')))
+  h.worker.workspaceChanged({ context: { workspaceId: 'new' } })
+  gate.resolve()
+  await clicked
+  assert.deepEqual(cliCalls.at(-1), ['tab', 'create', '--url', 'http://board.test/?commitment=ask%3Anew', '--worktree', 'path:/work/new', '--json'])
+})
+
+test('two clicks while the Board tab is opening reuse one tab', async (t) => {
+  const destination = 'http://board.test/?commitment=ask%3Aa'
+  const gate = Promise.withResolvers()
+  const commands = []
+  const tabs = []
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [askFixture()] })],
+    runCli: async (_cli, args) => {
+      commands.push(args)
+      if (args[1] === 'list') return { ok: true, result: { tabs: [...tabs] } }
+      if (args[1] === 'create') {
+        await gate.promise
+        tabs.push({ browserPageId: 'board-page', url: destination })
+      }
+      return { ok: true, result: {} }
+    }
+  })
+  await h.worker.start()
+  const first = h.worker.openTurn()
+  const second = h.worker.openTurn()
+  await flush()
+  gate.resolve()
+  await Promise.all([first, second])
+  assert.equal(commands.filter((args) => args[1] === 'create').length, 1)
+  assert.equal(commands.filter((args) => args[0] === 'eval').length, 1)
 })
 
 test('board defaults to triage-lead, creates a tab when absent, and falls back to the focused workspace', async (t) => {
