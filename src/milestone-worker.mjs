@@ -143,7 +143,11 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
     await start()
     if (turnFocusId !== focusedId) await refresh()
     const oldestAsk = turnFocusId === focusedId ? focusedAsks[0] : undefined
-    if (oldestAsk) return openBoard(oldestAsk.id)
+    if (oldestAsk) {
+      const result = await openBoard(oldestAsk.id)
+      if (!result.opened) throw new Error('ボードで質問を開けませんでした')
+      return result
+    }
     const oldest = turnItems.find((item) => item.path)
     return oldest ? openWorkspace(oldest.path) : { opened: false }
   }

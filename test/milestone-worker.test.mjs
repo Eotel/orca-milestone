@@ -401,6 +401,16 @@ test('the status bar creates a board tab with the focused ask selected when none
   assert.deepEqual(cliCalls.at(-1), ['tab', 'create', '--url', 'http://board.test/?commitment=ask%3Aa', '--worktree', 'path:/work/app', '--json'])
 })
 
+test('a failed board navigation rejects the status bar command so Orca can display an error', async (t) => {
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [askFixture()] })],
+    runCli: async (_cli, args) => args[1] === 'list'
+      ? { ok: true, result: { tabs: [{ browserPageId: 'board-page', url: 'http://board.test/' }] } }
+      : { ok: false, error: { message: 'The tab closed' } }
+  })
+  await assert.rejects(h.worker.openTurn(), /ボードで質問を開けませんでした/)
+})
+
 test('board defaults to triage-lead, creates a tab when absent, and falls back to the focused workspace', async (t) => {
   const cliCalls = []
   const h = harness(t, { runCli: async (_cli, args) => {
