@@ -1,6 +1,6 @@
 import { createCoreClient } from './core-client.mjs'
 import { buildModel } from './model.mjs'
-import { renderBody } from './render.mjs'
+import { renderBody, renderUnavailable } from './render.mjs'
 import { openBoardTab } from './orca-cli.mjs'
 import { truncate } from './truncate.mjs'
 
@@ -48,7 +48,7 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
     if (failed) {
       turnItems = []
       offline = true
-      publish(renderBody({ unavailable: true, url: core.url }))
+      publish(renderUnavailable(core.url))
       orca.log(`milestone: board read failed: ${failed.reason.message}`)
       await updateStatus()
       return
@@ -124,7 +124,7 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
 
   async function view() {
     await start()
-    return { html: lastHtml }
+    return { html: lastHtml ?? renderUnavailable() }
   }
 
   async function openWorkspace(path) {

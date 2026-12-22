@@ -33,6 +33,24 @@ test('a status bar rejection leaves the panel usable even at startup and during 
   assert.doesNotMatch(h.html(), /ボードに接続できません/)
 })
 
+test('a host failure before the first update returns a usable panel and recovers', async (t) => {
+  const h = harness(t)
+  const call = h.orca.host.call
+  h.orca.host.call = (method, params) => {
+    if (method === 'workspace.list') throw new Error('workspace list unavailable')
+    return call(method, params)
+  }
+  const doc = new JSDOM().window.document
+  patchChildren(doc.body, (await h.worker.view()).html)
+  assert.equal(doc.querySelector('main').textContent, 'パネルを更新できません')
+  assert.ok(doc.querySelector('[data-board]'))
+
+  h.orca.host.call = call
+  await h.worker.refresh()
+  assert.match((await h.worker.view()).html, /Core goal/)
+  assert.equal((await h.worker.view()).html, h.html())
+})
+
 test('an oversized panel still sends bounded HTML with current asks and work', async (t) => {
   const largeBody = '長い本文 <>&"\n'.repeat(25_000)
   const h = harness(t, {
@@ -56,6 +74,38 @@ test('an oversized panel still sends bounded HTML with current asks and work', a
   h.state.workspaces = [workspace('app', { asks: [askFixture()] })]
   await h.worker.refresh()
   assert.ok(documentOf(h).querySelector('[data-ask="ask:a"] [data-option]'))
+})
+
+test('a large focused next offer keeps its actions in an oversized panel', async (t) => {
+  const longText = '長い本文 <>&"\n'.repeat(6000)
+  const row = workspace('app', {
+    steps: { source: 'tasks', done: 1, total: 21, goal: longText,
+      items: Array.from({ length: 20 }, () => ({ text: longText, status: 'pending' })) },
+    next: {
+      id: 'offer:app', agent: 'codex', stopped_at: '2026-11-18T11:30:00+09:00',
+      last_done_step: longText, last_message: longText, suggestions: [
+        { prompt: longText }, { label: 'Run tests', prompt: 'Run the focused tests' }
+      ]
+    }
+  })
+  const h = harness(t, { workspaces: [row] })
+  await h.worker.start()
+  assert.ok(Buffer.byteLength(JSON.stringify({ html: h.html() })) <= 256 * 1024)
+  const doc = documentOf(h)
+  assert.ok(doc.querySelector('main[data-compact]'))
+  assert.ok(doc.querySelector('.steps-card'))
+  const card = doc.querySelector('.proposal')
+  assert.ok(card?.querySelector('time'))
+  assert.match(card.querySelector('.trigger-message').textContent, /…$/)
+  assert.match(card.querySelector('.suggestion p').textContent, /…$/)
+  assert.equal(card.querySelectorAll('[data-next]').length, 2)
+
+  sendOnPress(doc.body, h.worker.sendNext)
+  card.querySelector('[data-index="1"]').click()
+  await flush()
+  const [url, request] = h.requests.find(([, init]) => init.method === 'POST')
+  assert.equal(url, 'http://board.test/api/v1/workspaces/next')
+  assert.deepEqual(JSON.parse(request.body), { path: '/work/app', offer: 'offer:app', index: 1 })
 })
 
 test('a reply retains its field and focus when an oversized update needs a notice', async (t) => {
