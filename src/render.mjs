@@ -12,9 +12,16 @@ const NO_TRUNCATION = '<p class="empty" hidden></p>'
 const KIB = 1024
 const PANEL_LIMIT = 256 * KIB
 const PREVIEW_LIMIT = 1024
+const NEXT_TEXT_LIMIT = 640
+const NEXT_PREVIEW_LIMIT = 160
 
 const htmlBytes = (html) => Buffer.byteLength(JSON.stringify(html)) - 2
 const preview = (text) => truncate(String(text), PREVIEW_LIMIT)
+
+function nextPreview(text) {
+  const value = String(text)
+  return value.length > NEXT_TEXT_LIMIT ? truncate(value, NEXT_PREVIEW_LIMIT) : value
+}
 
 function renderRows(rows, render, budget = Infinity) {
   const rendered = []
@@ -106,13 +113,14 @@ function nextButton(row, index, content, ariaLabel) {
   return `<button type="button" class="action" data-next="${escape(row.next.id)}" data-path="${escape(row.path)}" data-index="${index}" aria-label="${escape(ariaLabel)}">${content}</button>`
 }
 
-function renderTrigger(next, now, compact = false) {
-  const stopped = compact ? stoppedAt(next.stopped_at, now) : null
-  const done = typeof next.last_done_step === 'string' ? next.last_done_step.trim() : ''
-  const message = typeof next.last_message === 'string' ? next.last_message.trim() : ''
+function renderTrigger(next, now, { inline = false, compact = false } = {}) {
+  const stopped = inline ? stoppedAt(next.stopped_at, now) : null
+  const shown = compact ? nextPreview : String
+  const done = typeof next.last_done_step === 'string' ? shown(next.last_done_step.trim()) : ''
+  const message = typeof next.last_message === 'string' ? shown(next.last_message.trim()) : ''
   if (!stopped && !done && !message) return ''
   const parts = []
-  if (compact) {
+  if (inline) {
     const meta = []
     if (stopped) meta.push(`<time datetime="${escape(next.stopped_at)}">${escape(stopped)}</time>`)
     if (done) meta.push(`<span class="trigger-done-inline"><span class="trigger-tag">完了</span><span class="trigger-step" title="${escape(done)}">${escape(done)}</span></span>`)
@@ -121,21 +129,27 @@ function renderTrigger(next, now, compact = false) {
     parts.push(`<p class="trigger-done"><span class="trigger-tag">完了</span><span class="trigger-step" title="${escape(done)}">${escape(done)}</span></p>`)
   }
   if (message) {
-    const collapsible = message.length > (compact ? 54 : 78)
+    const collapsible = message.length > (inline ? 54 : 78)
     parts.push(`<div class="trigger-body"><p class="trigger-message" aria-label="直前の発言">${escape(message)}</p>${collapsible ? `<button type="button" class="trigger-toggle" data-expand="${escape(next.id)}" aria-expanded="false">続きを表示</button>` : ''}</div>`)
   }
   return `<div class="trigger">${parts.join('')}</div>`
 }
 
-function renderNext(row, now) {
+function renderNext(row, now, compact) {
   if (!row.next?.suggestions?.length) return ''
   const agent = agentName(row.next.agent)
   const stopped = stoppedAt(row.next.stopped_at, now)
   const head = stopped
     ? `<h2 class="count"><span>次の作業</span><time datetime="${escape(row.next.stopped_at)}">${escape(stopped)}</time></h2>`
     : '<h2>次の作業</h2>'
-  const trigger = renderTrigger(row.next, now, false)
-  return `<section class="next proposal" data-key="${escape(`next\n${row.path}\n${row.next.id}`)}">${head}${trigger}<ol class="actions">${row.next.suggestions.map((suggestion, index) => `<li class="suggestion"><p>${escape(suggestion.prompt)}</p>${nextButton(row, index, `${agent} に送信`, `「${suggestion.label || suggestion.prompt}」を ${agent} に送信`)}</li>`).join('')}</ol></section>`
+  const trigger = renderTrigger(row.next, now, { compact })
+  const shown = compact ? nextPreview : String
+  const actions = renderRows(row.next.suggestions.entries(), ([index, suggestion]) => {
+    const prompt = shown(suggestion.prompt)
+    const label = shown(suggestion.label || suggestion.prompt)
+    return `<li class="suggestion"><p>${escape(prompt)}</p>${nextButton(row, index, `${agent} に送信`, `「${label}」を ${agent} に送信`)}</li>`
+  }, compact ? 16 * KIB : Infinity)
+  return `<section class="next proposal" data-key="${escape(`next\n${row.path}\n${row.next.id}`)}">${head}${trigger}<ol class="actions">${actions}</ol></section>`
 }
 
 function elapsed(value, now) {
@@ -159,7 +173,7 @@ function renderOther(row, now) {
   const first = row.next?.suggestions?.[0]
   const agent = first ? agentName(row.next.agent) : ''
   const next = first
-    ? `<div class="next row-next" data-key="${escape(`next\n${row.path}\n${row.next.id}`)}">${renderTrigger(row.next, now, true)}<div class="suggestion"><p>${escape(first.prompt)}</p>${nextButton(row, 0, `${agent} に送信`, `${row.workspace} の ${agent} に「${first.label || first.prompt}」を送信`)}</div></div>`
+    ? `<div class="next row-next" data-key="${escape(`next\n${row.path}\n${row.next.id}`)}">${renderTrigger(row.next, now, { inline: true })}<div class="suggestion"><p>${escape(first.prompt)}</p>${nextButton(row, 0, `${agent} に送信`, `${row.workspace} の ${agent} に「${first.label || first.prompt}」を送信`)}</div></div>`
     : ''
   const state = row.agents.some((agent) => agent.state === 'working') ? 'working' : row.agents.some((agent) => ['waiting', 'blocked'].includes(agent.state)) ? 'waiting' : 'done'
   return `<li class="row ${state}" data-key="${escape(row.path)}"><div class="head" role="button" tabindex="0" data-open="${escape(row.path)}"><span class="dot ${state}"></span><span class="name">${escape(row.workspace)}</span><span class="row-agent">${escape(agentLabel(row))}</span>${steps}</div>${next}</li>`
@@ -172,7 +186,7 @@ function renderPanel(model, compact = false) {
   const mine = new Set(model.turn.items.map((item) => item.id))
   const sorted = row ? [...row.asks].sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at)) : []
   const asks = renderRows(sorted, (ask) => renderAsk(ask, model.now, mine.has(ask.id), compact), compact ? 64 * KIB : Infinity)
-  const work = row ? renderRows([renderSteps(row, compact), renderNext(row, model.now)], (html) => html, compact ? 56 * KIB : Infinity) : ''
+  const work = row ? renderSteps(row, compact) + renderNext(row, model.now, compact) : ''
   const entries = renderRows(model.others, (item) => {
     const html = renderOther(item, model.now)
     return compact && htmlBytes(html) > 8 * KIB ? renderOther({ ...item, next: null }, model.now) : html
@@ -182,8 +196,12 @@ function renderPanel(model, compact = false) {
   return `<main${scope}${compact ? ' data-compact' : ''}>${header}${compact ? TRUNCATED : NO_TRUNCATION}${asks}${work}${renderTurn(model.turn, model.now, compact)}${others}</main>${FOOTER}`
 }
 
+export function renderUnavailable(boardUrl) {
+  const message = boardUrl ? `ボードに接続できません ${escape(preview(boardUrl))}` : 'パネルを更新できません'
+  return `<main><p class="empty">${message}</p></main>${FOOTER}`
+}
+
 export function renderBody(model) {
-  if (model.unavailable) return `<main><p class="empty">ボードに接続できません ${escape(preview(model.url))}</p></main>${FOOTER}`
   const html = renderPanel(model)
   if (Buffer.byteLength(JSON.stringify({ html })) <= PANEL_LIMIT) return html
   return renderPanel(model, true)
