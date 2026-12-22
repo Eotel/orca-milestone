@@ -1,3 +1,5 @@
+import { truncate } from './truncate.mjs'
+
 function escape(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 }
@@ -5,6 +7,26 @@ function escape(value) {
 const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' }
 const AGENT_STATES = { working: '作業中', waiting: '入力待ち', blocked: '入力待ち', done: '待機中' }
 const FOOTER = '<footer><button type="button" data-board>ボードを開く</button><p class="status" role="status"></p></footer>'
+const TRUNCATED = '<p class="empty">一部を省略しています。ボードで全文を確認できます。</p>'
+const NO_TRUNCATION = '<p class="empty" hidden></p>'
+const KIB = 1024
+const PANEL_LIMIT = 256 * KIB
+const PREVIEW_LIMIT = 1024
+
+const htmlBytes = (html) => Buffer.byteLength(JSON.stringify(html)) - 2
+const preview = (text) => truncate(String(text), PREVIEW_LIMIT)
+
+function renderRows(rows, render, budget = Infinity) {
+  const rendered = []
+  for (const row of rows) {
+    const html = render(row)
+    const bytes = budget === Infinity ? 0 : htmlBytes(html)
+    if (bytes > budget) continue
+    rendered.push(html)
+    budget -= bytes
+  }
+  return rendered.join('')
+}
 
 function agentName(agent) {
   return AGENT_NAMES[agent] ?? String(agent ?? '')
@@ -15,12 +37,15 @@ function agentLabel(row) {
   return [...counts].map(([label, agents]) => agents.length > 1 ? `${label} ×${agents.length}` : label).join('・')
 }
 
-function renderSteps(row) {
+function renderSteps(row, compact) {
   const steps = row.steps
   if (steps.source === 'none') return ''
   const percent = steps.total === 0 ? 0 : Math.round(steps.done / steps.total * 100)
   const open = steps.items.filter((item) => item.status !== 'done')
-  return `<section class="steps-card" data-key="${escape(`steps\n${row.path}\n${steps.goal}`)}"><div class="count"><span>step</span><strong>${escape(steps.done)} / ${escape(steps.total)}</strong></div>${steps.goal ? `<p class="goal">${escape(steps.goal)}</p>` : ''}<div class="bar" role="progressbar" aria-label="進捗" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><div style="width:${percent}%"></div></div><ol class="steps">${open.map((item) => `<li class="${escape(item.status)}"><span class="mark" aria-hidden="true">${item.status === 'in_progress' ? '●' : '○'}</span><span>${escape(item.text)}</span></li>`).join('')}</ol></section>`
+  const goal = compact && steps.goal ? preview(steps.goal) : steps.goal
+  const items = renderRows(open, (item) => `<li class="${escape(item.status)}"><span class="mark" aria-hidden="true">${item.status === 'in_progress' ? '●' : '○'}</span><span>${escape(compact ? preview(item.text) : item.text)}</span></li>`,
+    compact ? 24 * KIB : Infinity)
+  return `<section class="steps-card" data-key="${escape(`steps\n${row.path}\n${goal}`)}"><div class="count"><span>step</span><strong>${escape(steps.done)} / ${escape(steps.total)}</strong></div>${goal ? `<p class="goal">${escape(goal)}</p>` : ''}<div class="bar" role="progressbar" aria-label="進捗" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><div style="width:${percent}%"></div></div><ol class="steps">${items}</ol></section>`
 }
 
 function openedAt(value, now) {
@@ -58,7 +83,7 @@ function renderQuestion(question, position, key, canAnswer) {
   return `<div class="question">${prompt}${details}${options}</div>`
 }
 
-function renderAsk(ask, now, mine) {
+function renderAsk(ask, now, mine, compact) {
   const key = `${ask.id}\n${ask.revision}`
   const card = mine ? 'ask-card' : ''
   const head = `<h2 class="count"><span>${mine ? 'ask' : `${escape(ask.waits_on)} への ask`}</span><time datetime="${escape(ask.opened_at)}">${openedAt(ask.opened_at, now)}</time></h2>`
@@ -66,6 +91,9 @@ function renderAsk(ask, now, mine) {
   const hasChoices = ask.questions.length > 0
   const body = hasChoices ? ask.questions.map((question, position) => renderQuestion(question, position, key, canAnswer)).join('')
     : `<p class="ask-text">${escape(ask.text)}</p>`
+  if (compact && htmlBytes(body) > 16 * KIB) {
+    return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}<p class="ask-text">${escape(preview(ask.questions[0]?.question ?? ask.text))}</p></section>`
+  }
   if (!canAnswer) return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}${body}</section>`
   const inputId = `answer-${escape(encodeURIComponent(key))}`
   const label = `<label class="answer-label" for="${inputId}">${hasChoices ? '自由記述・補足' : '回答'}</label>`
@@ -117,9 +145,13 @@ function elapsed(value, now) {
   return `${Math.floor(minutes / 1440)}日経過`
 }
 
-function renderTurn({ label, items }, now) {
+function renderTurn({ label, items }, now, compact) {
   if (items.length === 0) return ''
-  return `<section class="turn"><h2 class="count"><span>${escape(label)}</span><span>${items.length}</span></h2><ol class="rows">${items.map((item) => `<li class="turn-row" data-key="${escape(item.id)}"><div class="turn-head"${item.path ? ` role="button" tabindex="0" data-open="${escape(item.path)}"` : ''}><span class="dot attention"></span><span class="name">${escape(item.workspace)}</span><span class="age">${elapsed(item.opened_at, now)}</span><span class="title" title="${escape(item.title)}">${escape(item.title)}</span></div></li>`).join('')}</ol></section>`
+  const entries = renderRows(items, (item) => {
+    const title = escape(compact ? preview(item.title) : item.title)
+    return `<li class="turn-row" data-key="${escape(item.id)}"><div class="turn-head"${item.path ? ` role="button" tabindex="0" data-open="${escape(item.path)}"` : ''}><span class="dot attention"></span><span class="name">${escape(item.workspace)}</span><span class="age">${elapsed(item.opened_at, now)}</span><span class="title" title="${title}">${title}</span></div></li>`
+  }, compact ? 40 * KIB : Infinity)
+  return `<section class="turn"><h2 class="count"><span>${escape(compact ? preview(label) : label)}</span><span>${items.length}</span></h2><ol class="rows">${entries}</ol></section>`
 }
 
 function renderOther(row, now) {
@@ -133,12 +165,26 @@ function renderOther(row, now) {
   return `<li class="row ${state}" data-key="${escape(row.path)}"><div class="head" role="button" tabindex="0" data-open="${escape(row.path)}"><span class="dot ${state}"></span><span class="name">${escape(row.workspace)}</span><span class="row-agent">${escape(agentLabel(row))}</span>${steps}</div>${next}</li>`
 }
 
-export function renderBody(model) {
-  if (model.unavailable) return `<main><p class="empty">ボードに接続できません ${escape(model.url)}</p></main>${FOOTER}`
+function renderPanel(model, compact = false) {
   const row = model.focused
-  const header = row ? `<header><h1>${escape(row.workspace)}</h1><span class="agent ${escape(row.agents[0]?.state ?? '')}">${escape(agentLabel(row))}</span></header>` : ''
+  const shown = (text) => escape(compact ? preview(text) : text)
+  const header = row ? `<header><h1>${shown(row.workspace)}</h1><span class="agent ${shown(row.agents[0]?.state ?? '')}">${shown(agentLabel(row))}</span></header>` : ''
   const mine = new Set(model.turn.items.map((item) => item.id))
-  const asks = row ? [...row.asks].sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at)).map((ask) => renderAsk(ask, model.now, mine.has(ask.id))).join('') : ''
-  const others = model.others.length ? `<section class="others"><h2>ほかの workspace</h2><ol class="rows">${model.others.map((item) => renderOther(item, model.now)).join('')}</ol></section>` : ''
-  return `<main>${header}${asks}${row ? renderSteps(row) + renderNext(row, model.now) : ''}${renderTurn(model.turn, model.now)}${others}</main>${FOOTER}`
+  const sorted = row ? [...row.asks].sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at)) : []
+  const asks = renderRows(sorted, (ask) => renderAsk(ask, model.now, mine.has(ask.id), compact), compact ? 64 * KIB : Infinity)
+  const work = row ? renderRows([renderSteps(row, compact), renderNext(row, model.now)], (html) => html, compact ? 56 * KIB : Infinity) : ''
+  const entries = renderRows(model.others, (item) => {
+    const html = renderOther(item, model.now)
+    return compact && htmlBytes(html) > 8 * KIB ? renderOther({ ...item, next: null }, model.now) : html
+  }, compact ? 56 * KIB : Infinity)
+  const others = entries ? `<section class="others"><h2>ほかの workspace</h2><ol class="rows">${entries}</ol></section>` : ''
+  const scope = row ? ` data-workspace="${escape(preview(row.path))}"` : ''
+  return `<main${scope}${compact ? ' data-compact' : ''}>${header}${compact ? TRUNCATED : NO_TRUNCATION}${asks}${work}${renderTurn(model.turn, model.now, compact)}${others}</main>${FOOTER}`
+}
+
+export function renderBody(model) {
+  if (model.unavailable) return `<main><p class="empty">ボードに接続できません ${escape(preview(model.url))}</p></main>${FOOTER}`
+  const html = renderPanel(model)
+  if (Buffer.byteLength(JSON.stringify({ html })) <= PANEL_LIMIT) return html
+  return renderPanel(model, true)
 }

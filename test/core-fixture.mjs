@@ -64,7 +64,11 @@ export function harness(t, options = {}) {
       if (method === 'workspace.readContext') return state.context
       if (method === 'settings.get') return { settings: state.settings ?? {} }
       if (method === 'workspace.open') return { opened: true }
-      if (method === 'statusBar.update') return { ok: true }
+      if (method === 'statusBar.update') {
+        if (state.statusError) throw state.statusError
+        assert.ok((params.tooltip?.length ?? 0) <= 256, 'Orca limits status tooltips to 256 UTF-16 code units')
+        return { ok: true }
+      }
       assert.fail(`unexpected host call ${method}`)
     } },
     panels: { post: (event, body) => posts.push([event, body]) }, log: () => {}

@@ -1,9 +1,126 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
-import { harness, workspace } from './core-fixture.mjs'
+import { patchChildren } from '../panel/patch.mjs'
+import { sendOnPress } from '../panel/next.mjs'
+import { ask as askFixture, harness, turnItem as turnFixture, workspace } from './core-fixture.mjs'
 
 const documentOf = (h) => new JSDOM(h.html()).window.document
+
+test('a 300-character turn title fits the status bar and leaves the ask visible', async (t) => {
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [askFixture()] })],
+    items: [turnFixture({ title: '📝'.repeat(300) })]
+  })
+  await h.worker.start()
+  assert.ok(documentOf(h).querySelector('[data-ask="ask:a"]'))
+  assert.equal(h.status().tone, 'warning')
+  assert.ok(h.status().tooltip.startsWith('app\n📝'))
+  assert.ok(h.status().tooltip.endsWith('📝…'))
+  assert.ok(h.status().tooltip.length <= 256)
+})
+
+test('a status bar rejection leaves the panel usable even at startup and during later refreshes', async (t) => {
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [askFixture()] })],
+    statusError: new Error('status bar unavailable')
+  })
+  assert.match((await h.worker.view()).html, /公開の時期は？/)
+  assert.ok(documentOf(h).querySelector('.steps-card'))
+  h.state.workspaces = [workspace('app', { asks: [askFixture({ questions: [], text: 'Updated ask' })] })]
+  await h.worker.refresh()
+  assert.match(h.html(), /Updated ask/)
+  assert.doesNotMatch(h.html(), /ボードに接続できません/)
+})
+
+test('an oversized panel still sends bounded HTML with current asks and work', async (t) => {
+  const largeBody = '長い本文 <>&"\n'.repeat(25_000)
+  const h = harness(t, {
+    workspaces: [workspace('app', { asks: [
+      askFixture({ questions: [], text: largeBody }),
+      askFixture({ id: 'ask:older', opened_at: '2026-11-18T10:00:00+09:00', questions: [], text: 'Another ask' })
+    ] }), ...Array.from({ length: 800 }, (_, index) => workspace(`other-${index}`))],
+    items: [turnFixture()]
+  })
+  await h.worker.start()
+  assert.ok(Buffer.byteLength(JSON.stringify({ html: h.html() })) <= 256 * 1024)
+  const doc = documentOf(h)
+  assert.match(doc.querySelector('.ask-card').textContent, /長い本文 <>&"/)
+  assert.match(doc.querySelector('.ask-card').textContent, /…/)
+  assert.match(doc.querySelector('[data-ask="ask:older"]').textContent, /Another ask/)
+  assert.ok(doc.querySelector('.steps-card'))
+  assert.ok(doc.querySelector('.turn-row [data-open]'))
+  assert.ok(doc.querySelector('.others .row [data-open]'))
+  assert.ok(doc.querySelector('[data-board]'))
+  assert.equal((await h.worker.view()).html, h.html())
+  h.state.workspaces = [workspace('app', { asks: [askFixture()] })]
+  await h.worker.refresh()
+  assert.ok(documentOf(h).querySelector('[data-ask="ask:a"] [data-option]'))
+})
+
+test('a reply retains its field and focus when an oversized update needs a notice', async (t) => {
+  const h = harness(t, { workspaces: [workspace('app', { asks: [askFixture()] })] })
+  await h.worker.start()
+  const doc = documentOf(h)
+  const input = doc.querySelector('textarea')
+  input.value = 'Draft reply'
+  input.focus()
+  h.state.workspaces.push(workspace('other', {
+    next: { id: 'long', agent: 'codex', suggestions: [{ label: 'Next step', prompt: 'Detail '.repeat(50_000) }] }
+  }))
+  await h.worker.refresh()
+  patchChildren(doc.body, h.html())
+  assert.equal(doc.querySelector('textarea'), input)
+  assert.equal(doc.activeElement, input)
+  assert.equal(input.value, 'Draft reply')
+})
+
+test('a temporarily summarized ask restores the selected option and draft at the same revision', async (t) => {
+  const question = { ...askFixture().questions[0], context: 'Detail '.repeat(2600) }
+  const h = harness(t, { workspaces: [workspace('app', { asks: [askFixture({ questions: [question] })] })] })
+  await h.worker.start()
+  const doc = documentOf(h)
+  const presses = sendOnPress(doc.body, () => {}, { settleMs: 0, later: () => {} })
+  const input = doc.querySelector('textarea')
+  input.value = 'Draft reply'
+  input.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }))
+  doc.querySelector('[data-option]').click()
+  h.state.workspaces.push(workspace('other', {
+    next: { id: 'long', agent: 'codex', suggestions: [{ label: 'Next step', prompt: 'Detail '.repeat(50_000) }] }
+  }))
+  await h.worker.refresh()
+  patchChildren(doc.body, h.html())
+  presses.restore()
+  assert.equal(doc.querySelector('textarea'), null)
+  h.state.workspaces.pop()
+  await h.worker.refresh()
+  patchChildren(doc.body, h.html())
+  presses.restore()
+  assert.equal(doc.querySelector('textarea').value, 'Draft reply')
+  assert.equal(doc.querySelector('[data-option]').getAttribute('aria-pressed'), 'true')
+})
+
+test('omitting earlier asks preserves the focused answer control and caret', async (t) => {
+  const otherAsks = Array.from({ length: 5 }, (_, index) => askFixture({ id: `ask:large-${index}`, text: 'Detail '.repeat(2050), questions: [] }))
+  const h = harness(t, { workspaces: [workspace('app', { asks: [
+    ...otherAsks, askFixture({ opened_at: '2026-11-17T10:00:00+09:00' })
+  ] })] })
+  await h.worker.start()
+  const doc = documentOf(h)
+  const input = doc.querySelector('[data-ask="ask:a"] textarea')
+  input.value = 'Draft reply'
+  input.focus()
+  input.setSelectionRange(3, 7)
+  h.state.workspaces.push(workspace('other', {
+    next: { id: 'long', agent: 'codex', suggestions: [{ label: 'Next step', prompt: 'Detail '.repeat(50_000) }] }
+  }))
+  await h.worker.refresh()
+  patchChildren(doc.body, h.html())
+  assert.equal(doc.querySelector('[data-ask="ask:large-4"]'), null)
+  assert.equal(doc.querySelector('[data-ask="ask:a"] textarea'), input)
+  assert.equal(doc.activeElement, input)
+  assert.deepEqual([input.selectionStart, input.selectionEnd], [3, 7])
+})
 
 test('start reads both core resources and renders the focused path, posting only changed HTML', async (t) => {
   const h = harness(t)
