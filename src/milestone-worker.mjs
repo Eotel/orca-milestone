@@ -19,6 +19,7 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
   let disconnect
   let turnItems = []
   let turnLabel = ''
+  let exceptions = 0
   let turnFocusId
   let focusedAsks = []
   let boardNavigation = Promise.resolve()
@@ -55,6 +56,7 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
     }
     turnItems = turn.value.items
     turnLabel = turn.value.label
+    exceptions = turn.value.exceptions ?? 0
     offline = false
     const model = buildModel(focused, snapshot.value.workspaces, turn.value, now())
     const askIds = new Set(model.focused?.asks
@@ -68,11 +70,15 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
   async function updateStatus() {
     const oldestAsk = focusedAsks[0]
     const oldest = oldestAsk ?? turnItems[0]
+    const counts = [
+      oldestAsk ? `この作業場の ask ${focusedAsks.length} 件` : oldest && `${turnLabel} ${turnItems.length}`,
+      exceptions > 0 && `例外 ${exceptions}`
+    ].filter(Boolean)
     const status = offline ? {
       text: 'ボード未接続', tone: 'danger', tooltip: `ボードに接続できません ${core.url}`, visible: true
-    } : oldest ? {
-      text: oldestAsk ? `この作業場の ask ${focusedAsks.length} 件` : `${turnLabel} ${turnItems.length}`, tone: 'warning',
-      tooltip: `${oldest.workspace}\n${oldest.title}`, visible: true
+    } : counts.length ? {
+      text: counts.join('・'), tone: 'warning',
+      tooltip: oldest ? `${oldest.workspace}\n${oldest.title}` : 'Portfolio を開く', visible: true
     } : { visible: false }
     if (status.tooltip) status.tooltip = truncate(status.tooltip, TOOLTIP_LIMIT)
     try {
@@ -149,10 +155,11 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
     }
     const oldestAsk = focusedAsks[0]
     if (oldestAsk) {
-      const result = await openBoard(oldestAsk.id)
+      const result = await openBoard({ commitment: oldestAsk.id })
       if (!result.opened) throw new Error('ボードで質問を開けませんでした')
       return result
     }
+    if (!offline && !turnItems.length && exceptions > 0) return openBoard({ view: 'portfolio' })
     const oldest = turnItems.find((item) => item.path)
     return oldest ? openWorkspace(oldest.path) : { opened: false }
   }
@@ -185,7 +192,7 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
     }
   }
 
-  async function openBoard(commitment) {
+  async function openBoard(query) {
     try {
       await start()
       const [{ settings }, { workspaces }] = await Promise.all([
@@ -194,7 +201,7 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
       const target = workspaces.find((row) => row.name === (settings.boardWorkspace ?? 'triage-lead')) ?? workspaces.find((row) => row.id === focusedId)
       if (!target) return { opened: false }
       await orca.host.call('workspace.open', { workspaceId: target.id })
-      const navigation = boardNavigation.then(() => openBoardTab(cli, target.path, core.url, { run: runCli, commitment }))
+      const navigation = boardNavigation.then(() => openBoardTab(cli, target.path, core.url, { run: runCli, query }))
       boardNavigation = navigation.catch(() => {})
       await navigation
       return { opened: true }

@@ -217,6 +217,24 @@ test('turn count updates the status bar, opens the oldest reachable item, hides 
   assert.match(h.html(), /Core goal/)
 })
 
+test('the status bar adds the project exception count and opens Portfolio when nothing else waits', async (t) => {
+  const cliCalls = []
+  const h = harness(t, { exceptions: 121, runCli: async (_cli, args) => {
+    cliCalls.push(args)
+    return { ok: true, result: { tabs: [] } }
+  } })
+  await h.worker.start()
+  assert.equal(h.status().text, 'Owner の番 1・例外 121')
+  h.state.items = []
+  await h.worker.refresh()
+  assert.deepEqual(h.status(), { id: 'turn', text: '例外 121', tone: 'warning', tooltip: 'Portfolio を開く', visible: true })
+  assert.deepEqual(await h.worker.openTurn(), { opened: true })
+  assert.deepEqual(cliCalls.at(-1), ['tab', 'create', '--url', 'http://board.test/?view=portfolio', '--worktree', 'path:/work/app', '--json'])
+  h.state.exceptions = null
+  await h.worker.refresh()
+  assert.deepEqual(h.status(), { id: 'turn', visible: false })
+})
+
 test('changed SSE, all agent events, focused workspace events and the 30 second fallback debounce refreshes', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
   const h = harness(t)
