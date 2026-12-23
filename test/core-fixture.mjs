@@ -55,7 +55,7 @@ export function harness(t, options = {}) {
     return Response.json(isWorkspaces
       ? { version: 1, generation: 4, workspaces: state.workspaces.map((row) =>
         focus === null || row.path === focus ? row : { ...row, asks: [], steps: { ...row.steps, items: [] } }) }
-      : { version: 1, generation: 4, label: 'Owner の番', items: state.items })
+      : { version: 1, generation: 4, label: 'Owner の番', items: state.items, exceptions: state.exceptions })
   }
   const orca = {
     host: { call: async (method, params) => {

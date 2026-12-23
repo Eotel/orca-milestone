@@ -16,7 +16,7 @@ export function runOrca(cli, args, timeout = 10_000) {
   })
 }
 
-export async function openBoardTab(cli, path, url, { run = runOrca, commitment } = {}) {
+export async function openBoardTab(cli, path, url, { run = runOrca, query } = {}) {
   const worktree = `path:${path}`
   const listed = await run(cli, ['tab', 'list', '--worktree', worktree, '--json'])
   if (!listed.ok) throw new Error(listed.error.message)
@@ -26,8 +26,8 @@ export async function openBoardTab(cli, path, url, { run = runOrca, commitment }
     const current = URL.parse(tab.url)
     return current?.origin === board.origin && (current.pathname === root || current.pathname.startsWith(`${root}/`))
   })
-  if (commitment) {
-    board.searchParams.set('commitment', commitment)
+  if (query) {
+    for (const [key, value] of Object.entries(query)) board.searchParams.set(key, value)
     url = board.href
     if (tab) {
       const target = JSON.stringify(url)
