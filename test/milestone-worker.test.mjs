@@ -391,6 +391,9 @@ test('next and ask submits go through core, preserving refusal reasons and refre
   h.state.postStatus = 200
   assert.deepEqual(await h.worker.answerAsk({ id: 'ask:a', revision: 4, answers: [], text: '公開します' }), { sent: true })
   assert.deepEqual(JSON.parse(h.requests.at(-1)[1].body), { revision: 4, answers: [], text: '公開します' })
+  h.state.postResult = { output: '', warning: '回答は保存済みです。指揮が担当に届けます。', delivery: { status: 'saved' } }
+  assert.deepEqual(await h.worker.answerAsk({ id: 'ask:a', revision: 4, answers: [], text: '公開します' }),
+    { sent: true, message: '回答は保存済みです。指揮が担当に届けます。' })
 })
 
 test('board opens in the configured workspace and switches its matching browser tab', async (t) => {

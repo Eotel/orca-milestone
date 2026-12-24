@@ -182,9 +182,9 @@ export function createMilestoneWorker({ orca, fetch, url, now = Date.now, cli, r
 
   async function answerAsk(request) {
     try {
-      await core.answerAsk(request)
+      const { delivery, warning } = await core.answerAsk(request)
       schedule()
-      return { sent: true }
+      return { sent: true, ...(delivery?.status === 'saved' && { message: warning }) }
     } catch (error) {
       if (error.status === 409) schedule()
       orca.log(`milestone: answer failed: ${error.message}`)

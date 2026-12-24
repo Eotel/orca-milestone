@@ -17,7 +17,7 @@ function refusalOf({ reason, message }) {
 
 function statusOf(waiting, outcome) {
   if (waiting) return { state: 'sending', text: '送信中…' }
-  if (outcome?.sent === true) return { state: 'sent', text: '送信しました。' }
+  if (outcome?.sent === true) return { state: 'sent', text: outcome.message ?? '送信しました。' }
   if (outcome?.sent === false) return { state: 'refused', text: refusalOf(outcome) }
   return null
 }
