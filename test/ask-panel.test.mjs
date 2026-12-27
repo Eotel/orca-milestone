@@ -128,6 +128,40 @@ test('a 409 explains the changed ask; a new revision clears ticks and settles be
   assert.equal(p.option(0, 0).getAttribute('aria-pressed'), 'false')
 })
 
+const saved = { status: 'saved', message: '回答は保存済みです。指揮が担当に届けます。' }
+
+for (const first of ['response', 'board update']) {
+  test(`a saved answer says who delivers it when the ${first} arrives first, until the ask closes`, async (t) => {
+    const p = await panel(t)
+    let respond
+    p.h.state.postGate = new Promise((resolve) => { respond = resolve })
+    p.h.state.postResult = { output: '', warning: saved.message, delivery: saved }
+    p.option(0, 0).click()
+    p.submit().click()
+    const steps = {
+      response: async () => { respond(); await flush(); await flush() },
+      'board update': async () => {
+        p.h.state.workspaces[0].asks = [ask({ can_answer: false, delivery: saved })]
+        await p.h.worker.refresh()
+        patchChildren(p.root, p.h.html())
+        p.presses.restore()
+      }
+    }
+    const second = first === 'response' ? 'board update' : 'response'
+    for (const step of [first, second]) {
+      await steps[step]()
+      const card = p.root.querySelector('.ask-card').textContent
+      assert.equal(card.split(saved.message).length - 1, 1, `after the ${step}`)
+      assert.doesNotMatch(card, /送信しました/)
+    }
+    p.h.state.workspaces[0].asks = []
+    await p.h.worker.refresh()
+    patchChildren(p.root, p.h.html())
+    p.presses.restore()
+    assert.equal(p.root.querySelector('.ask-card'), null)
+  })
+}
+
 test('a newly arrived ask revision and next offer ignore presses for 1.5 seconds', async (t) => {
   const h = harness(t, { workspaces: [workspace('app', { asks: [ask()] })] })
   await h.worker.start()

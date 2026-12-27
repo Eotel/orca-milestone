@@ -98,15 +98,16 @@ function renderAsk(ask, now, mine, compact) {
   const hasChoices = ask.questions.length > 0
   const body = hasChoices ? ask.questions.map((question, position) => renderQuestion(question, position, key, canAnswer)).join('')
     : `<p class="ask-text">${escape(ask.text)}</p>`
+  const saved = ask.delivery?.status === 'saved' ? `<p class="delivery" role="status">${escape(ask.delivery.message)}</p>` : ''
   if (compact && htmlBytes(body) > 16 * KIB) {
-    return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}<p class="ask-text">${escape(preview(ask.questions[0]?.question ?? ask.text))}</p></section>`
+    return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}${saved}<p class="ask-text">${escape(preview(ask.questions[0]?.question ?? ask.text))}</p></section>`
   }
-  if (!canAnswer) return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}${body}</section>`
+  if (!canAnswer) return `<section class="${card}" data-key="${escape(`ask\n${key}`)}">${head}${saved}${body}</section>`
   const inputId = `answer-${escape(encodeURIComponent(key))}`
   const label = `<label class="answer-label" for="${inputId}">${hasChoices ? '自由記述・補足' : '回答'}</label>`
   const instructions = hasChoices ? `<p class="answer-hint" id="${inputId}-hint">自由記述だけでも送信できます。${ask.questions.length > 1 ? '選択肢で回答する場合はすべての質問で選択してください。' : ''}</p>` : ''
   const input = `<textarea id="${inputId}" data-text="${escape(key)}"${hasChoices ? ` aria-describedby="${inputId}-hint"` : ''} rows="${hasChoices ? 2 : 3}"></textarea>`
-  return `<section class="next ${card}" data-key="${escape(`ask\n${key}`)}" data-ask="${escape(ask.id)}" data-revision="${escape(ask.revision)}">${head}${body}${label}${instructions}${input}<button type="button" class="submit" data-submit="${escape(key)}" data-count="${ask.questions.length}" disabled>回答を送信</button></section>`
+  return `<section class="next ${card}" data-key="${escape(`ask\n${key}`)}" data-ask="${escape(ask.id)}" data-revision="${escape(ask.revision)}">${head}${saved}${body}${label}${instructions}${input}<button type="button" class="submit" data-submit="${escape(key)}" data-count="${ask.questions.length}" disabled>回答を送信</button></section>`
 }
 
 function nextButton(row, index, content, ariaLabel) {
